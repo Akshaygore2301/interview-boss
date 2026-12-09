@@ -1,17 +1,20 @@
 .home {
-  max-width: var(--width-reading);
+  width: min(100% - 2 * var(--page-gutter), var(--width-reading));
   margin: 0 auto;
+  padding-block: clamp(44px, 7vw, 96px) 88px;
 }
 
 .intro {
-  margin-bottom: 48px;
+  padding-bottom: 32px;
+  border-bottom: var(--stroke) solid var(--color-border);
 }
 
 .title {
   margin: 0 0 16px;
-  font-size: var(--text-24);
-  line-height: 1.25;
-  letter-spacing: -0.01em;
+  font-size: var(--text-display);
+  font-weight: var(--weight-semibold);
+  line-height: 1.08;
+  letter-spacing: -0.045em;
 }
 
 .lead {
@@ -29,11 +32,12 @@
   flex-direction: column;
   gap: 2px;
   margin: 0 0 8px;
-  font-size: var(--text-16);
+  font-size: var(--text-24);
 }
 
 .partNumber {
-  color: var(--color-subtle);
+  color: var(--color-accent);
+  font-family: var(--font-mono);
   font-size: var(--text-12);
 }
 
@@ -61,6 +65,7 @@
   min-width: 18px;
   padding-top: 1px;
   color: var(--color-subtle);
+  font-family: var(--font-mono);
   font-size: var(--text-13);
   font-variant-numeric: tabular-nums;
 }
