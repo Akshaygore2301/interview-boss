@@ -1,0 +1,11 @@
+Web app might be in React or Next.js whatever is easy to build that is fine should teach in a best way possible about system design or backend engineering in the sense anything is fine. So it will teach concept like REST API design what is controllers routers all these things then there will be Master master in database. Why the difference between different SQL database and all how caching works why we use caching when we use caching all these things but with first principles everything we are teaching will be first principles we'll start from how internet works then we'll move to what is HTTP type of network protocols then we'll go to API design how we should design the APIs simple. It should be explaining very simple way. So if a school kid also looking at it it should understand and it should be helping people to use this knowledge into interviews. Then what is controller and all these things. Middlewares authorization authentication and then we can have clustering database. I already told caching Task queue background jobs logging monitoring backend security how scaling works why to do scaling concurrency parallelism Object storage real-time backend that is core concept Webhook web sockets and universal open AI open api contract that is not needed yeah, just delete that that is not needed. Yeah this much, I want you to build. I have a youtube playlist which we can refer, which have all this thing or you can refer any best video possible by using internet data or credit or any public platform and check best video best article best resources of that particular topic and create the create page about that topic with animation with some kind of example that should be first principle why we use that what is need that first principles right? So yeah use that and let me do one thing. I will paste some skills agent skills for you so it will be helping you in creating animation.
+
+skills - https://skills.wheresryan.sh/anatomy , https://github.com/emilkowalski/skills
+
+use these skills
+
+design system
+Font: SF Pro, regular and medium
+- Font size: 12px, 13px (base size), 14px, 16px, 18px, and 24px (the biggest)
+- Colors: subtle (7F7F7F), default (5D5D5D), strong (292929), bg-selected (F5F5F5), border (F2F2F2)
+- Icon:@nucleoicons with 1px width

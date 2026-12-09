@@ -1,0 +1,50 @@
+/* The server's outline, and the small headings inside it. */
+
+.server {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+}
+
+.heading {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-weight: var(--weight-medium);
+}
+
+/* What each node found, then what it did. A note that changes tone (such as
+   "never runs" turning red) crossfades its colour rather than snapping. */
+
+.note {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+  transition: fill var(--duration-ui) ease;
+}
+
+.note[data-tone="active"] {
+  fill: var(--color-active);
+}
+
+.note[data-tone="success"] {
+  fill: var(--color-success);
+}
+
+.note[data-tone="failure"] {
+  fill: var(--color-failure);
+}
+
+/* The one line the logger writes, or a note that nothing was written. */
+
+.log {
+  fill: var(--color-strong);
+  font-size: var(--text-12);
+}
+
+.log[data-code] {
+  font-family: var(--font-mono);
+}
+
+.log[data-tone="failure"] {
+  fill: var(--color-failure);
+}

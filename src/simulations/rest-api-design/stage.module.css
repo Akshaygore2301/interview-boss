@@ -1,0 +1,106 @@
+/* The request and response readouts beside the app. */
+
+.heading {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-weight: var(--weight-medium);
+}
+
+.code {
+  fill: var(--color-default);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+  transition: fill var(--duration-ui) ease;
+}
+
+.code[data-prose] {
+  font-family: var(--font-sans);
+}
+
+.code[data-look="strong"] {
+  fill: var(--color-strong);
+}
+
+.code[data-look="muted"] {
+  fill: var(--color-subtle);
+}
+
+.code[data-look="active"] {
+  fill: var(--color-active);
+}
+
+.code[data-look="failure"] {
+  fill: var(--color-failure);
+}
+
+/* One stored book. Its status says what the server is doing to it. */
+
+.book rect {
+  fill: var(--color-bg);
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+  transition:
+    fill var(--duration-ui) ease,
+    stroke var(--duration-ui) ease;
+}
+
+.book[data-status="read"] rect {
+  fill: var(--color-active-soft);
+  stroke: var(--color-active);
+}
+
+.book[data-status="added"] rect,
+.book[data-status="changed"] rect {
+  fill: var(--color-success-soft);
+  stroke: var(--color-success);
+}
+
+.book[data-status="deleted"] rect {
+  fill: var(--color-failure-soft);
+  stroke: var(--color-failure);
+}
+
+.bookId {
+  fill: var(--color-subtle);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+}
+
+.bookTitle {
+  fill: var(--color-strong);
+  font-size: var(--text-13);
+  font-weight: var(--weight-medium);
+}
+
+.bookCopies,
+.bookDeleted {
+  font-size: var(--text-12);
+}
+
+.bookCopies {
+  fill: var(--color-subtle);
+  font-variant-numeric: tabular-nums;
+}
+
+.bookDeleted {
+  fill: var(--color-failure);
+  opacity: 0;
+}
+
+.bookTitle,
+.bookCopies,
+.bookDeleted {
+  transition: opacity var(--duration-ui) var(--ease-out);
+}
+
+.book[data-status="deleted"] .bookTitle {
+  opacity: 0.45;
+}
+
+.book[data-status="deleted"] .bookCopies {
+  opacity: 0;
+}
+
+.book[data-status="deleted"] .bookDeleted {
+  opacity: 1;
+}

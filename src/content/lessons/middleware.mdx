@@ -1,0 +1,287 @@
+import Simulation from "@/simulations/middleware";
+import { AnalogyFigure } from "@/components/analogy/AnalogyFigure";
+import { Figure } from "@/analogies/middleware/figure";
+
+## The problem
+
+The shop API from Lesson 4 now has 40 routes, each with a thin controller. Your team asks for five things:
+
+1. "Log every request: method, path, status code, and elapsed time."
+2. "Parse JSON bodies, like a new delivery address, into objects."
+3. "Allow only signed-in users to view a cart or order."
+4. "One script sent 50,000 requests in a minute and slowed the site. Stop that."
+5. "When code fails, send a clean error, not a crash report."
+
+Each job applies to most routes, raising two questions:
+
+1. **Once**: how do you write each job once and run it on every request?
+2. **In order**: how do you run these jobs in order and let any job stop a request?
+
+## The first idea
+
+You might copy shared checks to the top of every controller:
+
+```ts
+app.get("/orders", async (req, res) => {
+  const started = Date.now();
+  if (tooManyRequests(req.ip)) return res.status(429).end();
+  const user = await findUserByToken(req.get("Authorization"));
+  if (!user) return res.status(401).json({ error: "Sign in first" });
+
+  const orders = await orderService.listFor(user.id); // the real work
+  res.json(orders);
+  console.log("GET /orders", res.statusCode, Date.now() - started, "ms");
+});
+```
+
+Repeat that across 40 controllers, and four problems appear:
+
+- **Every fix takes 40 edits.** You fix a token bug in 39 controllers and miss one.
+- **Missing checks stay silent.** Someone adds `GET /orders/:id` without auth. Tests pass, yet anyone can read any order.
+- **Controllers grow fat.** Lesson 4 kept controllers thin to map HTTP to a service call. Now boilerplate hides the real work.
+- **Logging belongs at the end.** Status code and duration exist only after the reply. The code above never logs the 429 and 401 early returns.
+
+A helper like `checkEverything(req, res)` removes duplicate code, not forgotten calls. Every controller must still call it first.
+
+Each controller now owns tasks outside its job. Tasks that span many routes are **cross-cutting concerns**.
+
+## The idea
+
+Move shared tasks out of controllers. Let the server run them on every request first.
+
+**Middleware** is code that runs between receiving a request and calling the controller. Each middleware does one job. Then it passes the request forward, or it replies and stops the request.
+
+### Pass it on, or answer now
+
+In Express, a middleware takes three arguments: `req`, `res`, and `next`. This one rejects requests during maintenance:
+
+```ts
+function maintenance(req, res, next) {
+  if (closedForMaintenance) {
+    res.status(503).json({ error: "Back in 10 minutes" });
+    return; // answer now: nothing after this runs
+  }
+  next(); // pass the request on to the next function
+}
+
+app.use(maintenance); // run it on every request
+```
+
+A middleware can read or update `req` and `res`, such as noting who sent the request. Next, it must either send a reply or call `next()` to invoke the next function. If it does neither, the request hangs.
+
+Register several functions with `app.use` to run them in sequence. This chain is the **pipeline** (or middleware stack).
+
+The controller from Lesson 4 runs last. It shares the same signature, but it replies and never calls `next()`.
+
+### The usual jobs
+
+Most APIs use five common kinds of middleware:
+
+- A **logger** writes one line per request: method, path, status code, and duration. `morgan`, from the Express project, does this.
+- A **body parser** converts request body text into data your code can read. `express.json()` parses JSON into an object on `req.body`, so handlers can read `req.body.address`. By default, it rejects bodies over 100 KB with a `413` and invalid JSON with a `400`.
+- **Authentication** (**auth**) checks caller identity with a **token** in the `Authorization` header (Lesson 6 explains tokens). Missing or invalid tokens get `401 Unauthorized` and stop. Valid tokens attach the user to `req.user` for later handlers.
+- A **rate limiter** counts each client's requests in a time window, like 100 per minute per IP address or account. Past the limit, it replies `429 Too Many Requests` and can add a `Retry-After` header. This stops last night's 50,000-request script.
+- An **error handler** maps failures to one standard reply. When code hits a problem it cannot handle, it **throws** an error. Express catches it (including in `async` functions since Express 5), skips normal middleware, and jumps here. Calling `next(err)` triggers the same jump. An Express error handler takes four parameters: `(err, req, res, next)`. Without one, Express sends the error's status (or `500`) and hides stack traces only in production.
+
+### For every request, or only some
+
+`app.use(fn)` runs `fn` on every request. Add a path prefix to narrow it. For example, `app.use("/orders", requireAuth)` covers `/orders` and `/orders/7`, not `/products`.
+
+You can also attach middleware to one route before its controller:
+
+```ts
+app.get("/admin/stats", requireAuth, requireAdmin, showStats);
+```
+
+Express runs these left to right. If `requireAuth` rejects the request, `requireAdmin` and `showStats` never run.
+
+### The order is the design
+
+Express runs middleware in registration order: added first, run first. Each function sees only earlier changes. Once one replies, nothing after it runs.
+
+Order is a design choice:
+
+- **Logging first.** It records every request, even rejected ones.
+- **IP rate limiting early.** It blocks floods cheaply and slows token guessing. Put per-account limits after auth, because they need `req.user`.
+- **Body parsing before `req.body` readers.** Routes above `express.json()` see `req.body` as `undefined`, so reading `req.body.address` throws.
+- **Auth before guarded routes.** A route above auth replies first and skips the check.
+- **Error handler last.** It catches errors only from earlier functions.
+
+Misplaced auth is the worst bug because nothing crashes:
+
+```ts
+app.get("/orders", listOrders); // answers first...
+app.use(requireAuth); // ...so this never runs for /orders
+```
+
+A standard order is: logging, IP rate limit, body parsing, auth, routes, 404 handler, and error handler.
+
+### Before and after the controller
+
+Logging needs the status code and duration, which exist only after the controller replies.
+
+In Express, logging records the start time, calls `next()`, and listens to `res.on("finish", ...)`. `morgan` logs on `finish`, when the status code is final.
+
+In Koa (Node) and ASP.NET Core (C#), middleware can `await next()` and run code in reverse order.
+
+In both models, middleware wraps the controller. It acts before, after, or in place of it.
+
+### Watch it all together
+
+Sam's app sends `PATCH /orders/7` to change the delivery address on order 7. It passes through logger, rate limiter, body parser, auth, and controller. Press Play or Step to watch each stage. Each middleware shows its result and calls `next()`. Whoever replies sends the response back, and the logger prints under "Server log".
+
+Change one setting at a time in the Simulation. Under "Request", pick "No token" or "Too many" (101st request this minute). Under "Order", move the logger or rate limiter to the end. Under "Turn off", disable "Body parser" (signed-in) or "Auth" (no token).
+
+<Simulation />
+
+Try both "Break it" controls. **Auth after the controller** puts auth too late, so a stranger gets `200 OK` with Sam's name and address. The controller replies without calling `next()`, so auth never runs. **Forget to call next()** breaks the logger: it notes the time, never calls `next()`, and never replies. Sam's app waits until it times out.
+
+Neither bug crashes the server. Both come from wrong order or one missing call.
+
+## Think of it like this
+
+Compare a pipeline to walking from an airport's entrance to your plane.
+
+- **Entrance cameras** record every visitor, even people staff reject later. That is the logger.
+- **Crowd control** stops a 300-person tour group and tells them to wait. That is the rate limiter (`429` and `Retry-After`).
+- **Check-in** issues a boarding pass and rejects overweight bags. That is the body parser and its size limit.
+- **Passport control** verifies identity, blocks strangers, and stamps your pass (`req.user`). That is auth.
+- The **gate** is the controller.
+- **One help desk** handles failures from any checkpoint the same way. That is the error handler.
+
+Each officer sends you to the next checkpoint (`next()`). Without that signal, you stay stuck.
+
+Watch each tray pass through the four checkpoints, or divert onto the front chute to the help desk.
+
+<AnalogyFigure>
+  <Figure />
+</AnalogyFigure>
+
+The analogy breaks in one place. Airport walls enforce order. Express uses file line order and never warns you if you swap two lines.
+
+## In code
+
+Here is `app.ts` with middleware in order.
+
+<CodeFile name="app.ts">
+
+```ts
+import express from "express";
+import { rateLimit } from "express-rate-limit";
+import { logRequests, requireAuth, handleErrors } from "./middleware";
+import { ordersRouter } from "./orders.routes";
+import { productsRouter } from "./products.routes";
+
+const app = express();
+
+app.use(logRequests); // 1. log every request, even rejected ones
+app.use(rateLimit({ windowMs: 60_000, limit: 100 })); // 2. 100 a minute per IP
+app.use(express.json()); // 3. turn JSON bodies into req.body
+app.use("/products", productsRouter); // public: no sign-in needed
+app.use("/orders", requireAuth, ordersRouter); // 4. sign-in first, then the routes
+
+app.use((req, res) => res.status(404).json({ error: "Not found" }));
+app.use(handleErrors); // last: catches errors from everything above
+
+app.listen(3000);
+```
+
+</CodeFile>
+
+And the three custom middleware functions:
+
+<CodeFile name="middleware.ts">
+
+```ts
+import type { Request, Response, NextFunction } from "express";
+
+export function logRequests(req: Request, res: Response, next: NextFunction) {
+  const started = Date.now(); // on the way in
+  res.on("finish", () => {
+    // on the way out: the response has been sent, so its status is known
+    const ms = Date.now() - started;
+    console.log(`${req.method} ${req.originalUrl} ${res.statusCode} ${ms}ms`);
+  });
+  next();
+}
+
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const user = await findUserByToken(req.get("Authorization")); // Lesson 6
+  if (!user) {
+    res.status(401).json({ error: "Sign in first" });
+    return; // stop here: do not call next()
+  }
+  req.user = user; // later functions can see who is asking
+  next();
+}
+
+type HttpError = Error & { status?: number };
+
+export function handleErrors(err: HttpError, req: Request, res: Response, next: NextFunction) {
+  if (res.headersSent) return next(err); // reply already started: let Express end it
+  console.error(err);
+  const status = err.status ?? 500; // express.json() sets 400 or 413
+  res.status(status).json({ error: status < 500 ? err.message : "Something went wrong" });
+}
+```
+
+</CodeFile>
+
+Key points:
+
+- Reading `app.ts` top to bottom shows the full pipeline. `requireAuth` guards only `/orders`, so `/products` stays public.
+- `logRequests` calls `next()` and logs on `finish`. Running first captures `429` and `401` replies too.
+- `requireAuth` either replies or calls `next()`, never both. Without `return` after `401`, the controller runs and Node throws `ERR_HTTP_HEADERS_SENT`: "Cannot set headers after they are sent to the client".
+- `handleErrors` takes four parameters so Express treats it as an error handler. It keeps `400` and `413` from `express.json()` and returns `500` without a stack trace for unknown errors.
+
+## When to use it, and when not to
+
+Use middleware for work shared across routes: logging, body parsing, auth, and rate limiting. Watch for four trade-offs:
+
+- **Hidden flow.** A controller does not show that auth ran or that `req.body` exists. Keep all `app.use` calls in one file with comments.
+- **Global cost.** Global middleware runs on every request. Scope slow middleware to specific paths or routes.
+- **No business rules.** "Is this user signed in?" fits middleware. "Can this user cancel this order?" needs order data, so put it in the service (Lesson 4).
+- **No order checks.** Express never checks your order. Write a test that calls a protected route without a token and expects `401`.
+
+<InterviewCorner>
+  <Question q="What is middleware, and what would you use it for?">
+    Middleware is code that runs between the server receiving a request and the controller handling it. In Express, it takes `req`, `res`, and `next`. It can modify the request, send a reply and stop, or call `next()` to continue.
+
+    I use it for cross-cutting concerns: logging, body parsing, authentication, rate limiting, compression, and error handling. That keeps controllers thin and puts shared checks in one place, so no route forgets them.
+  </Question>
+  <Question q="Why does the order of middleware matter? Give an example.">
+    Express runs middleware in registration order, and each function sees only earlier changes. Once one function sends a reply, nothing after it runs.
+
+    Body parsing must run before handlers read `req.body`, and the error handler must run last to catch earlier errors. Misplaced auth is the worst risk: a route above auth replies first and exposes private data without crashing.
+
+    A standard order is logging, IP rate limiting, body parsing, auth, routes, 404 handler, and error handler. Per-account rate limiting goes after auth.
+  </Question>
+  <Question q="What happens if a middleware never calls next() and never sends a response? What if it does both?">
+    If it does neither, the request hangs. No later handler runs, no reply leaves the server, and the client waits until it times out.
+
+    If it sends a reply and calls `next()`, the controller also tries to reply. Node then throws `ERR_HTTP_HEADERS_SENT`, "Cannot set headers after they are sent to the client", often because someone forgot `return`.
+
+    Follow one rule: every branch either sends a response and returns, or calls `next()`.
+  </Question>
+  <Question q="How does error handling work in Express?">
+    An Express error handler takes four parameters: `(err, req, res, next)`. Keep all four even when you skip `next`, and register the handler last.
+
+    When code calls `next(err)` - or throws in an `async` handler in Express 5 - Express jumps straight to this handler. I log the error, send its status (like `400` for bad JSON) or a generic `500`, and hide stack traces. If headers went out earlier, I pass `err` to `next(err)` so Express closes the connection.
+  </Question>
+  <Question q="How would you log how long every request takes?">
+    Register one logging middleware first so it times the full pipeline, including rejected requests. On entry, it records the start time, attaches a `res.on("finish", ...)` listener, and calls `next()`. When the response finishes, the listener logs the method, path, status code, and elapsed time.
+
+    In Koa or ASP.NET Core, I would `await next()` and log afterward. In production, I use a library like `morgan`, which also logs when the response finishes.
+  </Question>
+
+  <InThirtySeconds>
+    Middleware runs before controllers so you write shared tasks once: logging, body parsing, auth, rate limiting, and error handling. Each function either calls `next()` or sends a reply and stops the pipeline. Order is a core design choice: logging first, auth before protected routes, and the error handler last. Middleware can also act after the controller, like a logger that records status codes when responses finish.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=lY6icfhap2o" kind="video" source="Web Dev Simplified on YouTube" length="15 min">Learn Express Middleware In 14 Minutes</Resource>
+  <Resource href="https://expressjs.com/en/guide/writing-middleware.html" kind="article" source="Express docs" length="7 min read">Writing middleware for use in Express apps</Resource>
+  <Resource href="https://expressjs.com/en/guide/error-handling.html" kind="article" source="Express docs" length="10 min read">Error Handling</Resource>
+  <Resource href="https://learn.microsoft.com/en-us/aspnet/core/fundamentals/middleware/" kind="article" source="Microsoft Learn" length="12 min read">ASP.NET Core middleware (the request pipeline and middleware order, with examples in C#)</Resource>
+</GoDeeper>

@@ -1,0 +1,74 @@
+@import "../styles/tokens.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--color-bg);
+  color: var(--color-default);
+  font-family: var(--font-sans);
+  font-size: var(--text-13);
+  font-weight: var(--weight-regular);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+strong,
+b {
+  color: var(--color-strong);
+  font-weight: var(--weight-medium);
+}
+
+a {
+  color: inherit;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+}
+
+code,
+pre {
+  font-family: var(--font-mono);
+}
+
+::selection {
+  background: var(--color-bg-selected);
+  color: var(--color-strong);
+}
+
+:focus-visible {
+  outline: var(--stroke) solid var(--color-strong);
+  outline-offset: 2px;
+}
+
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Code blocks highlighted by Shiki at build time */
+pre.shiki {
+  margin: 0 0 24px;
+  padding: 16px;
+  overflow-x: auto;
+  border: var(--stroke) solid var(--color-border);
+  border-radius: var(--radius-m);
+  background-color: var(--color-bg) !important;
+  font-size: var(--text-13);
+  line-height: 1.65;
+  tab-size: 2;
+}

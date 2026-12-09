@@ -1,0 +1,276 @@
+import { AnalogyFigure } from "@/components/analogy/AnalogyFigure";
+import { Figure } from "@/analogies/rest-api-design/figure";
+import Simulation from "@/simulations/rest-api-design";
+
+## The problem
+
+You open a library app and search for "Dracula". The app calls a server, and the server returns matching books.
+
+Now you build that server. The app needs five actions: list books, show one book, add a book, fix a title, and remove a book.
+
+Soon a website and a school system also connect. Next month, you add authors and loans with the same five actions.
+
+Every client must learn your requests first. The requests a server accepts and the replies it sends form its **API** (application programming interface). You want an API where:
+
+1. Developers guess new requests without reading every doc page.
+2. Programs tell what happened, including failures.
+
+## The first idea
+
+A common first design names each URL after an action, like a function call:
+
+```text
+GET   /getAllBooks
+GET   /getBookById?id=42
+POST  /createBook
+POST  /updateBookTitle?id=42
+GET   /deleteBook?id=42
+```
+
+This fails in three ways.
+
+**Nobody can guess the next URL.** Someone adds `/fetchAuthors`. A year later, dozens of endpoints mix three naming styles, forcing developers to search docs constantly.
+
+**HTTP methods lose meaning.** Because URLs name actions, developers pick GET or POST by habit. Putting `/deleteBook?id=42` on GET turns deletion into a plain link. Browsers, link checkers, and search crawlers follow links automatically, deleting every book.
+
+**Every reply claims success.** The server sends status 200 for all replies and puts `{ "error": "not found" }` in the body. Caches and retry libraries see 200 and treat failures as successes.
+
+Each endpoint invents new rules, so learning one teaches nothing about the next.
+
+## The idea
+
+**REST** (Representational State Transfer) is an API design style. Roy Fielding, an HTTP standard editor, defined it in his 2000 PhD dissertation. A REST API uses one fixed vocabulary: URLs name things, HTTP methods name actions, and status codes report results.
+
+Suppose an app sends "open book 42", then "rename it". Another server cannot handle "rename it" without seeing the first call. REST is **stateless**: every request carries full context, like `PATCH /books/42`. Any server can answer any request, making scaling out easier.
+
+### Every thing gets an address
+
+Start with things, not actions. Each book, author, or loan is a **resource**: a thing with its own URL. A group is a **collection**, named with a plural noun:
+
+```text
+/books              all the books
+/books/42           the book with ID 42
+/authors/7          the author with ID 7
+/authors/7/books    the books by author 7
+```
+
+URLs never include verbs. Keep nesting shallow: Microsoft's API guidelines advise stopping at collection, item, collection.
+
+Requesting `/books/42` does not expose a database row. The server returns a **representation**, usually JSON:
+
+```json
+{ "id": 42, "title": "Dracula", "copies": 2 }
+```
+
+The server stores data any way it wants while returning one stable shape.
+
+### The method is the verb
+
+Lesson 2 introduced HTTP methods. REST uses five main methods consistently across every resource:
+
+```text
+GET     /books       list the books
+POST    /books       add a new book (the server picks its ID)
+GET     /books/42    get book 42
+PUT     /books/42    replace book 42 with the one you send
+PATCH   /books/42    change only the fields you send
+DELETE  /books/42    remove book 42
+```
+
+Five custom URLs shrink to two paths and standard methods. `GET /authors/7` works like `GET /books/42`. Learn one resource to predict the rest.
+
+Not every method fits every path. `POST /books/42` is invalid, and APIs often block `DELETE /books`.
+
+### Status codes that tell the truth
+
+Lesson 2 covered HTTP headers and the 2xx to 5xx status code families. REST picks the exact code matching each outcome:
+
+- **200 OK**: succeeded; the body holds the result.
+- **201 Created**: created a resource; the `Location` header gives its URL, like `/books/44`.
+- **204 No Content**: succeeded with an empty body (common after DELETE).
+- **400 Bad Request**: invalid input, like a book without a title.
+- **401 Unauthorized**: missing or invalid credentials.
+- **403 Forbidden**: authenticated, yet your account lacks permission.
+- **404 Not Found**: no resource exists at that URL.
+- **405 Method Not Allowed**: path exists, not for this method (like `POST /books/42`). The `Allow` header lists valid methods.
+- **409 Conflict**: clashes with current state, like editing a changed book.
+- **500 Internal Server Error**: unexpected server failure.
+- **503 Service Unavailable**: server overloaded or under maintenance; retry later.
+
+Clients react to codes alone: show "not found" on 404, request login on 401, or retry on 503.
+
+### Some requests are safe to repeat
+
+A crawler follows every link. A phone on a train loses signal mid-request. Can clients repeat a request safely? HTTP defines two method properties.
+
+A **safe** method only reads data and changes nothing on the server. `GET`, `HEAD`, and `OPTIONS` are safe. Browsers and crawlers can follow GET links without harm. The HTTP standard forbids unsafe actions on GET, making `GET /deleteBook?id=42` a bug.
+
+An **idempotent** method leaves the same server state whether sent once or ten times. Safe methods, `PUT`, and `DELETE` are idempotent. Setting book 42 to 3 copies with ten `PUT` calls leaves 3 copies. Ten `DELETE` calls leave it deleted: the first returns 204, the rest return 404. `POST` is not idempotent (ten calls add ten books), and `PATCH` may not be.
+
+A phone can safely resend a timed-out `PUT` or `DELETE`, not `POST`.
+
+### Long lists come in pages
+
+Calling `GET /books` on two million books would be slow to build and download.
+
+APIs split long lists into pages using **pagination**. The simplest style uses `limit` (items per page) and `offset` (items to skip):
+
+```text
+GET /books?limit=20&offset=40     books 41 to 60
+```
+
+Set a default and maximum `limit` so clients cannot request a million rows.
+
+Offset pagination has two flaws. The database scans skipped rows, slowing deep pages. Also, inserts or deletes shift rows, causing duplicates or skipped items. **Cursor pagination** fixes both: each reply returns a cursor marking the page end, and the next call fetches items after it. The trade-off is losing direct jumps to page 37.
+
+Query strings also handle **filtering** and **sorting**:
+
+```text
+GET /books?author=7&available=true&sort=title
+```
+
+### Errors that explain themselves
+
+Status codes name the error category, not which field failed. Put those details in the body using one shared error shape.
+
+RFC 9457 defines **Problem Details**, sent with content type `application/problem+json`:
+
+```json
+{
+  "type": "https://library.example/problems/missing-title",
+  "title": "Missing title",
+  "status": 400,
+  "detail": "Every book needs a title."
+}
+```
+
+`type` links to error docs, `title` names the error kind, and `detail` explains this case. `status` repeats and must match the HTTP status code.
+
+### Change without breaking old apps
+
+Suppose you rename `title` to `name` on the server.
+
+Old phone apps expect `title` until users update them. Those apps find no `title` and show blank screens or crash.
+
+Adding a field is usually safe when old clients ignore unknown fields. Removing or renaming a field is a **breaking change**: it stops existing clients from working.
+
+For breaking changes, **version** the API. Putting the version in the URL is clearest: old apps call `/v1/books` for `title`, while new apps call `/v2/books` for `name`. Some APIs use headers or query strings. Keep the old version running until clients migrate.
+
+### Watch it all together
+
+Try this library API in the Simulation below. Pick a method (`GET`, `POST`, `PUT`, or `DELETE`) and a path (`/books` or `/books/42`), then press Play or Step. Watch the request travel, the server update its books, and the reply return a status code. Try `POST /books/42` to see a 405.
+
+<Simulation />
+
+Next, try the two "Break it" controls. In "Delete with GET", `/books/41/delete` deletes a book on GET, so a crawler wipes the catalog. In "Rename a field without versioning", sending `name` breaks last year's app expecting `title`, leaving a blank screen. Both bugs come from API design.
+
+## Think of it like this
+
+Think of ordering at a restaurant.
+
+- The **menu** gives every dish its own line, like each resource having a URL.
+- You use a few standard requests for any dish: "what is in this?", "bring me one", "change it", "cancel it". Those are HTTP methods.
+- Asking about the soup ten times changes nothing: safe. Cancelling your soup twice leaves no soup: idempotent. Ordering soup twice brings two bowls, like two POST calls adding two books.
+- The kitchen replies from a short list: "here you go" (200), "coming up" (201), or "we do not have that" (404). Errors show who failed: "a pizza needs a base" (400, you) or "the oven broke" (500, them).
+
+One difference exists. A waiter remembers your table, while a REST server does not. Every request repeats full context, like greeting a new waiter each time. That is statelessness.
+
+The figure below shows this kitchen pass stamping methods, lighting status codes, and serving bowls on the tray.
+
+<AnalogyFigure>
+  <Figure />
+</AnalogyFigure>
+
+## In code
+
+Here is the books API in Express with in-memory storage. It assumes `app` parses JSON bodies (Lesson 5). Lesson 4 covers routing.
+
+<CodeFile name="books.ts">
+```ts
+type Book = { id: number; title: string };
+const books = new Map<number, Book>();
+let nextId = 1;
+
+// Every error has the same shape (RFC 9457 Problem Details)
+function problem(res: Response, status: number, title: string, detail: string) {
+  res.status(status).type("application/problem+json");
+  res.json({ title, status, detail });
+}
+
+// GET /v1/books?limit=20&offset=40
+app.get("/v1/books", (req, res) => {
+  const limit = Math.min(Number(req.query.limit) || 25, 100);
+  const offset = Number(req.query.offset) || 0;
+  const page = [...books.values()].slice(offset, offset + limit);
+  res.json({ data: page, limit, offset });
+});
+
+// GET /v1/books/42
+app.get("/v1/books/:id", (req, res) => {
+  const book = books.get(Number(req.params.id));
+  if (book) res.json(book);
+  else problem(res, 404, "Not Found", `No book with ID ${req.params.id}.`);
+});
+
+// POST /v1/books
+app.post("/v1/books", (req, res) => {
+  if (typeof req.body?.title !== "string") {
+    return problem(res, 400, "Bad Request", "Every book needs a title.");
+  }
+  const book = { id: nextId++, title: req.body.title };
+  books.set(book.id, book);
+  res.status(201).location(`/v1/books/${book.id}`).json(book);
+});
+
+// DELETE /v1/books/42
+app.delete("/v1/books/:id", (req, res) => {
+  if (books.delete(Number(req.params.id))) res.status(204).end();
+  else problem(res, 404, "Not Found", `No book with ID ${req.params.id}.`);
+});
+```
+</CodeFile>
+
+Each route makes clear promises:
+
+- Lists cap at 100 books, no matter what `limit` asks for.
+- Creating a book returns `201 Created` and a `Location` header.
+- Two DELETE calls return 204, then 404, leaving the book gone.
+- Every error uses an accurate status code and `application/problem+json`.
+
+## When to use it, and when not to
+
+REST is the standard style for web and mobile APIs. It fits create, read, update, and delete workflows well. Any HTTP client can call it, and GET replies use standard HTTP caches. Trade-offs exist:
+
+- **Not every action is a noun.** "Check out this cart" does not fit a noun. Model the result as a resource (`POST /orders`), or use an action URL sparingly.
+- **One screen can need multiple calls.** Loading a book, its author, and reviews may take three round trips. You can bundle related data or support `?fields=id,title`. **GraphQL** lets clients request exact data shapes in one call.
+- **Old versions add work.** Every live version needs ongoing support. Prefer additive changes so new versions stay rare.
+- **Strict REST expects more.** Fielding's design expects hypermedia links to next actions (**HATEOAS**). Most real APIs stop at resources and methods, called level 2 in the Richardson Maturity Model.
+
+<InterviewCorner>
+  <Question q="What makes an API RESTful?">
+    A REST API models data as resources with their own URLs, like `/books/42`. It uses standard HTTP methods to act on them: GET reads, POST creates, PUT or PATCH updates, and DELETE removes. Accurate status codes let clients react without parsing the body, and stateless requests let any server handle any call. Strict REST also expects hypermedia links (HATEOAS), while most production APIs stop at level 2 in the Richardson Maturity Model.
+  </Question>
+  <Question q="What is the difference between PUT, PATCH and POST? Which are idempotent?">
+    POST adds a new resource to a collection like `/books`, and the server picks the ID and returns 201 with `Location`. PUT replaces the full resource at a known URL, while PATCH updates only the fields you send. PUT is idempotent like GET and DELETE, while POST is not idempotent and PATCH may not be. Because retried POST calls can create duplicates, APIs like Stripe use an idempotency key header to return the saved first result.
+  </Question>
+  <Question q="What is the difference between a 4xx and a 5xx error? And between 401 and 403?">
+    A 4xx code means the client sent a bad request, like invalid input (400), missing data (404), or a conflict (409). A 5xx code means the server failed on a valid request, so retrying later may work, guided by a `Retry-After` header on 503. 401 means the server does not know who you are because credentials are missing or invalid. 403 means the server refuses permission, and some APIs return 404 to hide that the resource exists.
+  </Question>
+  <Question q="How would you paginate an endpoint that lists millions of items?">
+    I would always paginate with a default page size and a hard maximum, using cursor pagination for millions of items. Offset pagination (`limit` and `offset`) lets users jump to any page, yet scanning skipped rows slows deep pages and live edits shift rows. A cursor marks the end of the last page, so indexed queries for later items stay fast and stable during changes. You lose direct page jumps and easy totals, a trade Slack made when moving its API to cursors.
+  </Question>
+  <Question q="A field your mobile app reads needs a new name. How do you ship that without breaking old versions of the app?">
+    Renaming or removing a field is a breaking change, and old app versions stay on phones after you deploy. You can add the new field beside the old one, wait for old clients to update, and then remove the old field. For larger changes, release `/v2/books` while keeping `/v1` live; URL versions work well with caches, while header versions keep one URL. Every live version adds ongoing support work, so plan to retire old versions once clients migrate.
+  </Question>
+
+  <InThirtySeconds>
+    A REST API names things, not actions: every resource has a URL like `/books/42`, and HTTP methods name the action. Status codes report the result so clients can react without parsing the body. GET is safe, and PUT and DELETE are idempotent, telling crawlers and retries what they can repeat. Long lists use pagination, errors share one format, and breaking changes move to a new version so old clients keep working.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=-mN3VyJuCjM" kind="video" source="ByteByteGo on YouTube" length="5 min">What Is REST API? Examples And How To Use It</Resource>
+  <Resource href="https://learn.microsoft.com/en-us/azure/architecture/best-practices/api-design" kind="article" source="Microsoft Learn" length="25 min read">Web API Design Best Practices</Resource>
+  <Resource href="https://www.rfc-editor.org/rfc/rfc9110.html#name-common-method-properties" kind="article" source="IETF, RFC 9110" length="4 min read">HTTP Semantics, section 9.2: Common Method Properties (safe and idempotent methods)</Resource>
+  <Resource href="https://slack.engineering/evolving-api-pagination-at-slack/" kind="article" source="Slack Engineering" length="12 min read">Evolving API Pagination at Slack</Resource>
+</GoDeeper>

@@ -1,0 +1,109 @@
+/* The router's table of routes, hanging below the router. */
+
+.panel {
+  fill: var(--color-bg);
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+}
+
+.panelHeading {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-weight: var(--weight-medium);
+}
+
+/* One route. Its verdict layers a tinted copy on top, faded in by Motion. */
+
+.row {
+  fill: var(--color-bg-selected);
+}
+
+.fallback {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+  stroke-dasharray: 4 4;
+}
+
+.match,
+.wrong {
+  stroke-width: var(--stroke);
+}
+
+.match {
+  fill: var(--color-success-soft);
+  stroke: var(--color-success);
+}
+
+.wrong {
+  fill: var(--color-failure-soft);
+  stroke: var(--color-failure);
+}
+
+.method,
+.path {
+  fill: var(--color-strong);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+}
+
+.method {
+  font-weight: var(--weight-medium);
+}
+
+.handler,
+.fallbackText {
+  font-size: var(--text-12);
+}
+
+.handler {
+  fill: var(--color-default);
+}
+
+.fallbackText {
+  fill: var(--color-subtle);
+}
+
+/* The router's place in the table: the row it is checking right now. */
+
+.pointer {
+  fill: var(--color-active);
+}
+
+/* Notes beside the table, and the response under the app. */
+
+.note {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+}
+
+.heading {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-weight: var(--weight-medium);
+}
+
+.code {
+  fill: var(--color-default);
+  font-family: var(--font-mono);
+  font-size: var(--text-12);
+}
+
+.code[data-strong] {
+  fill: var(--color-strong);
+}
+
+.note[data-tone="active"],
+.code[data-tone="active"] {
+  fill: var(--color-active);
+}
+
+.note[data-tone="success"],
+.code[data-tone="success"] {
+  fill: var(--color-success);
+}
+
+.note[data-tone="failure"],
+.code[data-tone="failure"] {
+  fill: var(--color-failure);
+}

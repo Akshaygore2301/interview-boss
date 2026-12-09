@@ -1,0 +1,53 @@
+:root {
+  /* Type */
+  --font-sans:
+    -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro", "Segoe UI",
+    Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, monospace;
+
+  --text-12: 12px;
+  --text-13: 13px;
+  --text-14: 14px;
+  --text-16: 16px;
+  --text-18: 18px;
+  --text-24: 24px;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+
+  /* Colors */
+  --color-bg: #ffffff;
+  --color-subtle: #7f7f7f;
+  --color-default: #5d5d5d;
+  --color-strong: #292929;
+  --color-bg-selected: #f5f5f5;
+  --color-border: #f2f2f2;
+  --color-line: #d9d9d9; /* connectors and outlines inside Simulations */
+  --color-overlay: rgb(41 41 41 / 0.12); /* backdrop behind the mobile menu */
+
+  /* Simulation accents, muted so they sit quietly next to the greys */
+  --color-success: #4f8a64; /* a request or step that worked */
+  --color-failure: #c0564f; /* something that broke or was rejected */
+  --color-active: #4a78b5; /* data in flight, the thing moving right now */
+  --color-success-soft: #eef5f0;
+  --color-failure-soft: #fbefee;
+  --color-active-soft: #eef3fa;
+
+  /* Shape */
+  --radius-s: 4px;
+  --radius-m: 8px;
+  --radius-l: 12px;
+  --stroke: 1px;
+
+  /* Layout */
+  --width-reading: 680px;
+  --width-wide: 960px;
+  --width-sidebar: 248px;
+
+  /* Motion (Emil Kowalski's curves: ease-out for UI, never ease-in) */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --duration-fast: 150ms;
+  --duration-ui: 200ms;
+}

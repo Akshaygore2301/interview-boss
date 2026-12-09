@@ -1,0 +1,113 @@
+.stage {
+  font-family: var(--font-sans);
+}
+
+.node rect {
+  fill: var(--color-bg);
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+  transition:
+    fill var(--duration-ui) ease,
+    stroke var(--duration-ui) ease;
+}
+
+.node[data-tone="active"] rect {
+  fill: var(--color-active-soft);
+  stroke: var(--color-active);
+}
+
+.node[data-tone="success"] rect {
+  fill: var(--color-success-soft);
+  stroke: var(--color-success);
+}
+
+.node[data-tone="failure"] rect {
+  fill: var(--color-failure-soft);
+  stroke: var(--color-failure);
+}
+
+.nodeLabel {
+  fill: var(--color-strong);
+  font-size: var(--text-13);
+  font-weight: var(--weight-medium);
+}
+
+.nodeSublabel {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+}
+
+.link line {
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+  transition: stroke var(--duration-ui) ease;
+}
+
+.link[data-state="active"] line {
+  stroke: var(--color-active);
+}
+
+.link[data-state="broken"] line {
+  stroke: var(--color-failure);
+  stroke-dasharray: 4 4;
+}
+
+.break circle {
+  fill: var(--color-bg);
+  stroke: var(--color-failure);
+  stroke-width: var(--stroke);
+}
+
+.break path {
+  stroke: var(--color-failure);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+}
+
+.packet rect {
+  fill: var(--color-active);
+}
+
+.packet[data-tone="success"] rect {
+  fill: var(--color-success);
+}
+
+.packet[data-tone="failure"] rect {
+  fill: var(--color-failure);
+}
+
+.packet[data-tone="neutral"] rect {
+  fill: var(--color-subtle);
+}
+
+.packetLabel {
+  fill: var(--color-bg);
+  font-size: var(--text-12);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+.label {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+}
+
+.label[data-tone="active"] {
+  fill: var(--color-active);
+}
+
+.label[data-tone="success"] {
+  fill: var(--color-success);
+}
+
+.label[data-tone="failure"] {
+  fill: var(--color-failure);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .node rect,
+  .link line {
+    transition-duration: var(--duration-fast);
+  }
+}

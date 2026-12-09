@@ -1,0 +1,291 @@
+import { AnalogyFigure } from "@/components/analogy/AnalogyFigure";
+import { Figure } from "@/analogies/authentication-and-authorization/figure";
+import Simulation from "@/simulations/authentication-and-authorization";
+
+## The problem
+
+In Lesson 3, you built a library API. Right now, anyone can send this request and delete book 42:
+
+```http
+DELETE /books/42 HTTP/1.1
+Host: library.example
+```
+
+The server does not know the caller.
+
+A real library app needs rules. Members see only their own loans. Only admins delete books. The server must answer two questions on every request:
+
+1. **Who is this?** HTTP is stateless (Lesson 2), so requests carry no identity.
+2. **Can they do this?** Known users still have limits.
+
+## The first idea
+
+First, you ask the client to send a header:
+
+```http
+DELETE /books/42 HTTP/1.1
+X-User: sam
+```
+
+Anyone can send `X-User: admin` and delete every book. A client claim proves nothing.
+
+Next, you add a password. You store usernames and passwords in a table and check both on every request. That leaves two risks:
+
+- **The password travels on every request.** Each request is a chance to steal it. You cannot block a lost phone without changing the password.
+- **The table exposes every user.** A leaked backup reveals every password. Password reuse then opens users' other accounts, like email.
+
+## The idea
+
+**Authentication** proves who you are. **Authorization** decides what you can do. Authentication always comes first. The server needs your identity before checking permissions.
+
+### Store a fingerprint, not the password
+
+The server never needs your password. It only checks that you typed the same password as at signup.
+
+A **hash function** turns any input into a random-looking, fixed-length string. The same input always gives the same output, and you cannot reverse it. The server stores the hash and compares hashes at login. A stolen table holds fingerprints, not passwords.
+
+Attackers can still guess `password123` and search for matching rows. Two defenses slow them down:
+
+- A **salt** is a unique random value mixed into each password before hashing. Identical passwords get different hashes, so prebuilt hash tables fail.
+- A **slow hash** makes each guess costly. Fast hashes like SHA-256 let graphics cards test billions of guesses. Password hashes use a **work factor** to run slowly. One login feels instant, while bulk guessing becomes expensive.
+
+OWASP recommends **Argon2id** (at least 19 MiB of memory per hash), then **scrypt**, then **bcrypt**. Libraries for all three handle salts automatically.
+
+### Sessions: log in once, then show a ticket
+
+Sending passwords on every request is risky. Send the password once to a login route and get a ticket back.
+
+The first option is a **session**. The server makes a random **session ID** and saves it in a **session store** (such as "Sam, member, until 11:00"). The server sends the ID in a **cookie**, which the browser sends back on later requests:
+
+```http
+HTTP/1.1 200 OK
+Set-Cookie: session=a81f3c9e5b2d7f40; HttpOnly; Secure; SameSite=Lax
+```
+
+```http
+GET /loans HTTP/1.1
+Cookie: session=a81f3c9e5b2d7f40
+```
+
+On each request, the server looks up that ID. OWASP asks for at least 64 bits of randomness so attackers cannot guess it. Cookie flags guard it: `HttpOnly` blocks page scripts, `Secure` requires HTTPS, and `SameSite` limits cross-site cookies against CSRF (Lesson 15).
+
+Logout deletes the row, so the ID stops working immediately. The cost is one lookup per request in a shared store.
+
+### JWTs: a ticket that carries its own proof
+
+A **JSON Web Token**, or **JWT** (pronounced "jot"), reverses sessions. The ticket states who you are, and the server checks it without a lookup.
+
+A JWT joins three parts with dots: **header**, **payload**, and **signature**.
+
+```text
+eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9                               header
+.eyJzdWIiOiJzYW0iLCJyb2xlIjoibWVtYmVyIiwiZXhwIjoxNzk2ODE0MDAwfQ   payload
+.BnUk51BLY9Wfl0aQRmnwdQ3Kz2sVss6X821v-2qh57o                       signature
+```
+
+The header and payload are JSON in **base64url** (letters, digits, `-`, and `_`). Decoded:
+
+```json
+{ "alg": "HS256", "typ": "JWT" }
+{ "sub": "sam", "role": "member", "exp": 1796814000 }
+```
+
+The header names the signing method. The payload holds **claims**: `sub` (user ID), `role` (app claim), and `exp` (end time in seconds since 1 January 1970).
+
+The **signature** uses the header, payload, and a server-only secret key. The server recomputes and compares it on each request. Changing `"member"` to `"admin"` breaks the signature, so the server rejects the token.
+
+Clients send JWTs in an HTTP header:
+
+```http
+GET /loans HTTP/1.1
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzYW0i...
+```
+
+Watch two traps:
+
+- **Signed is not secret.** Anyone can decode the payload, so never store private data there.
+- **Hard to cancel early.** Servers accept a JWT until `exp`, even after logout. Use short-lived access tokens with a longer-lived **refresh token**, or check a denylist on each request (which restores the lookup).
+
+### Check who, then check what
+
+Every guarded request runs two checks in order. In Express, each check is a **middleware** that runs before the **route handler** (Lesson 5).
+
+1. **Authentication.** Is the session ID or token valid? If missing, ended, or changed, reply **401 Unauthorized** with a `WWW-Authenticate` header (such as `Bearer`).
+2. **Authorization.** Can this user run this action? If not, reply **403 Forbidden**. Repeating the request will not help.
+
+Note that 401 Unauthorized is about authentication.
+
+Most apps use **role-based access control** (RBAC): users have roles (`member`, `admin`), and routes list allowed roles.
+
+Roles are not enough. `GET /loans/12` must also check that loan 12 belongs to the caller. Skipping that check creates an **insecure direct object reference** (IDOR). OWASP adds two rules: deny by default, and check permissions on every request.
+
+### Watch it all together
+
+Sam, a member, logs in and opens book 42. Each request checks "Who are you?" (authentication), then "Are you allowed?" (authorization).
+
+Under "Stay logged in with", pick **Session cookie** or **JWT**, then press Play or Step. Cookies trigger a session store lookup; JWTs trigger signature verification. (The Simulation decodes the JWT and displays `exp` as a clock time.)
+
+Try "Break it":
+
+- **Expired token**: At 11:15, Sam's 11:00 ticket has ended. "Who are you?" replies 401 before checking roles.
+- **Wrong role**: Sam calls `DELETE /books/42` (admin-only). Authentication succeeds, and "Are you allowed?" replies 403.
+- **Tampered JWT**: Sam edits his token to `role: admin`. The signature fails, and the server replies 401.
+
+<Simulation />
+
+A 401 stops at "Who are you?". A 403 stops at "Are you allowed?". Anyone can read a JWT, but editing it breaks the signature.
+
+### Sign in with Google
+
+Many sites offer "Sign in with Google" in place of passwords. **OAuth 2.0** grants limited access to another service without your password. **OpenID Connect** (OIDC) sits on top and adds login:
+
+1. You click the button. The site sends your browser to Google with its app ID and requested **scopes** (such as your email).
+2. You log in on Google and approve.
+3. Google sends your browser back with a short-lived **authorization code**.
+4. The site's server sends that code and its secret directly to Google. Google returns tokens, including a signed **ID token** (JWT).
+5. The site verifies the ID token, matches your account by its `sub` claim, and starts its own session or JWT.
+
+Google handles authentication. Your site still handles authorization.
+
+## Think of it like this
+
+Think of staying at a hotel.
+
+- At the front desk, you show your ID once. That is authentication.
+- The desk gives you a **key card** to tap everywhere. That is your session or token.
+- The card opens your room and the gym, not the staff office (403).
+- After checkout, the card stops working, so you return to the desk (401).
+
+Imagine two locks. One checks the desk computer on every tap. That is a session: instant cancellation, but every door needs the desk. The other reads your room and checkout time from the card under a hotel seal. That is a JWT: no desk needed, but hard to cancel early. Writing "Penthouse" over "Room 12" breaks the seal.
+
+The figure below compares both hotel locks across five key-card taps.
+
+<AnalogyFigure>
+  <Figure />
+</AnalogyFigure>
+
+This Analogy has one limit. A server cannot see your face, so a stolen ticket works until it ends. Use HTTPS, `HttpOnly` cookies, and a second factor like a phone code.
+
+## In code
+
+Here are the login route and two checks in Express, using `argon2` and `jsonwebtoken`. The code assumes a `db` helper and JSON body parsing on `app`.
+
+<CodeFile name="auth.ts">
+```ts
+import * as argon2 from "argon2";
+import jwt from "jsonwebtoken";
+
+export const SECRET = process.env.JWT_SECRET!; // kept out of the code
+
+export function unauthorized(res: Response, error: string) {
+  res.status(401).set("WWW-Authenticate", "Bearer").json({ error });
+}
+
+// Sign up: store a hash, never the password
+app.post("/signup", async (req, res) => {
+  const { email, password } = req.body;
+  const passwordHash = await argon2.hash(password); // Argon2id, salted
+  const user = await db.users.create({ email, passwordHash, role: "member" });
+  res.status(201).json({ id: user.id });
+});
+
+// Log in: check the password once, hand back a short-lived token
+app.post("/login", async (req, res) => {
+  const user = await db.users.findByEmail(req.body.email);
+  const ok = user && (await argon2.verify(user.passwordHash, req.body.password));
+  if (!ok) return unauthorized(res, "Wrong email or password");
+
+  const token = jwt.sign({ sub: String(user.id), role: user.role }, SECRET, {
+    expiresIn: "15m",
+  });
+  res.json({ token });
+});
+```
+</CodeFile>
+
+<CodeFile name="middleware.ts">
+```ts
+import jwt from "jsonwebtoken";
+import { SECRET, unauthorized } from "./auth";
+
+// Check 1, authentication: who is this?
+function requireAuth(req: Request, res: Response, next: NextFunction) {
+  const token = req.get("Authorization")?.replace("Bearer ", "") ?? "";
+  try {
+    // Checks the signature and exp. Accept only the method we sign with.
+    req.user = jwt.verify(token, SECRET, { algorithms: ["HS256"] });
+    next();
+  } catch {
+    unauthorized(res, "Log in again"); // missing, expired or tampered
+  }
+}
+
+// Check 2, authorization: may they do this?
+function requireRole(role: string) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (req.user.role !== role) {
+      return res.status(403).json({ error: "Not allowed" });
+    }
+    next();
+  };
+}
+```
+</CodeFile>
+
+Each route lists the checks it needs, in order:
+
+```ts
+// Any logged-in member, but they see only their own loans
+app.get("/loans", requireAuth, async (req, res) => {
+  res.json(await db.loans.findByUser(req.user.sub));
+});
+
+// Only admins may delete books
+app.delete("/books/:id", requireAuth, requireRole("admin"), deleteBook);
+```
+
+Notice what each part does:
+
+- `argon2.hash` picks Argon2id and a fresh salt, returning one string with all settings. `argon2.verify` reads that string directly.
+- Login returns one error for both unknown emails and wrong passwords, so attackers cannot probe accounts.
+- The slow hash runs once at login. Later requests verify only the fast token signature.
+- `jwt.verify` throws on a bad signature or ended `exp`, returning 401. Setting `algorithms` blocks forged tokens that pick `none`.
+
+With sessions (such as `express-session`), login saves a session and `requireAuth` looks it up. `requireRole` stays unchanged.
+
+## When to use it, and when not to
+
+- **Sessions or JWTs.** For a single-backend web app, choose sessions: small cookie, instant logout, random ID only. Choose JWTs when multiple services verify identity without sharing a store. Trade-off: larger size, hard early cancellation, readable payload.
+- **Browser storage.** Any page script, including an attacker's, can read `localStorage`. Scripts cannot read `HttpOnly` cookies.
+- **Sign in with Google** avoids storing passwords, but makes login depend on Google.
+- **Passwords alone are weak.** Add a second factor for sensitive accounts. OWASP cites Microsoft data showing it blocks 99.9% of account compromises. Also limit login attempts (Lesson 15).
+- **Always use HTTPS.** A cookie or token acts like a password until it ends. Over plain HTTP, attackers on the path can copy it (Lesson 2).
+
+<InterviewCorner>
+  <Question q="What is the difference between authentication and authorization?">
+    Authentication proves who you are, usually by checking a password or token. Authorization decides what you can do, based on your role or resource ownership. Authentication always runs first because the server needs your identity before checking permissions. In HTTP, failed authentication returns 401 (log in again), and failed authorization returns 403, or 404 to hide the resource.
+  </Question>
+  <Question q="How would you store user passwords?">
+    Never store plain-text or encrypted passwords, because anyone with the key can read all of them. Store a salted hash using a slow algorithm: OWASP recommends Argon2id first, then scrypt, then bcrypt. A unique salt per user blocks prebuilt tables, and a work factor makes every guess slow and costly. At login, verify the input with a library like `argon2`, and raise the work factor as hardware gets faster.
+  </Question>
+  <Question q="How do session-based authentication and JWTs differ? Which would you pick?">
+    With sessions, the server saves a login record, sends a random session ID cookie, and looks it up on every request. With JWTs, the server signs a token holding the user ID, role, and end time, and verifies it without a lookup. Sessions cancel immediately when deleted, while JWTs stay valid until their end time and expose their payload. I pick `HttpOnly` session cookies for one-backend web apps, and short-lived JWTs with refresh tokens when multiple services verify identity.
+  </Question>
+  <Question q="A user edits their JWT so the payload says role: admin. What happens? And how do you log out a user whose JWT has not expired?">
+    The server rejects the edited token with 401. The signature covers the header and payload with a server-only key, so any edit breaks the match. Always pin the allowed signing algorithm so an attacker cannot switch to `none` and skip the check. For logout, pair short-lived access tokens with a cancelable refresh token, or check a denylist of canceled IDs on each request.
+  </Question>
+  <Question q='How does "Sign in with Google" work?'>
+    It uses OAuth 2.0 for delegated access and adds OpenID Connect on top for login. The site sends your browser to Google with its client ID, requested scopes, and a random state to block forged callbacks. After approval, Google returns a short-lived authorization code, which the site's server swaps directly with Google using its client secret. Google returns a signed ID token (JWT), and the site verifies it, matches `sub` (not email), and starts its own session.
+  </Question>
+
+  <InThirtySeconds>
+    Authentication proves who you are, and authorization decides what you can do, always in that order. Store passwords as salted, slow hashes and check them once at login to issue a ticket. That ticket is a session ID the server looks up, or a signed JWT it verifies without a lookup. Every guarded request checks identity first (401 on failure), then permissions (403 on failure). "Sign in with Google" uses OAuth 2.0 and OpenID Connect so Google handles authentication and your app handles authorization.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=fyTxwIa-1U0" kind="video" source="ByteByteGo on YouTube" length="7 min">Session Vs JWT: The Differences You May Not Know!</Resource>
+  <Resource href="https://cheatsheetseries.owasp.org/cheatsheets/Password_Storage_Cheat_Sheet.html" kind="article" source="OWASP Cheat Sheet Series" length="12 min read">Password Storage Cheat Sheet</Resource>
+  <Resource href="https://www.jwt.io/introduction" kind="article" source="jwt.io, by Auth0" length="9 min read">Introduction to JSON Web Tokens</Resource>
+  <Resource href="https://developer.okta.com/blog/2019/10/21/illustrated-guide-to-oauth-and-oidc" kind="article" source="David Neal, Okta Developer blog" length="7 min read">An Illustrated Guide to OAuth and OpenID Connect</Resource>
+</GoDeeper>

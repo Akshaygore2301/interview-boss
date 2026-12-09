@@ -1,0 +1,64 @@
+/*
+ * Anatomy figures in the design system's colours. Shading steps the kit needs
+ * between our greys are mixed from the tokens, never new colours.
+ */
+.iso.analogy-figure[data-theme="light"] {
+  --anatomy-page: var(--color-bg);
+  --anatomy-card: var(--color-bg);
+  --anatomy-text: var(--color-default);
+  --anatomy-strong: var(--color-strong);
+  --anatomy-muted: var(--color-subtle);
+
+  --anatomy-paper: var(--color-bg);
+  --anatomy-face: var(--color-bg);
+  --anatomy-top: var(--color-bg);
+  --anatomy-shade-0: var(--color-line);
+  --anatomy-shade-1: color-mix(in srgb, var(--color-line) 60%, var(--color-border));
+  --anatomy-shade-2: color-mix(in srgb, var(--color-line) 30%, var(--color-border));
+  --anatomy-shade-3: var(--color-bg-selected);
+  --anatomy-lit-top: var(--color-bg);
+  --anatomy-lit-shade: var(--color-bg-selected);
+
+  --anatomy-hi: var(--color-strong);
+  --anatomy-mid: var(--color-subtle);
+  --anatomy-lo: color-mix(in srgb, var(--color-subtle) 55%, var(--color-line));
+  --anatomy-faint: var(--color-line);
+  --anatomy-lit: var(--color-strong);
+  --anatomy-dot: var(--color-default);
+  --anatomy-halo: var(--color-subtle);
+  --anatomy-halo-opacity: 0.28;
+
+  --anatomy-red: var(--color-failure);
+  --anatomy-green: var(--color-success);
+  --anatomy-blue: var(--color-active);
+
+  --anatomy-mono: var(--font-mono);
+  --anatomy-ease: var(--ease-drawer);
+}
+
+.analogy-figure .iso-figure {
+  margin: 8px 0 32px;
+}
+
+.analogy-figure .iso-plate {
+  border-radius: var(--radius-l);
+  box-shadow: 0 0 0 var(--stroke) var(--color-border);
+}
+
+.analogy-figure .iso-plate-corner {
+  font-family: var(--font-sans);
+  font-size: var(--text-12);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.analogy-figure .iso-plate-corner[data-corner="fig"],
+.analogy-figure .iso-plate-corner[data-corner="readout"] {
+  color: var(--color-strong);
+  font-weight: var(--weight-medium);
+}
+
+.analogy-figure .iso-legend {
+  color: var(--color-subtle);
+  font-size: var(--text-13);
+}

@@ -1,0 +1,65 @@
+/* The dashed outline around everything that runs on the server. */
+
+.server {
+  fill: none;
+  stroke: var(--color-line);
+  stroke-width: var(--stroke);
+  stroke-dasharray: 3 3;
+}
+
+.serverLabel,
+.heading {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+}
+
+.heading {
+  font-weight: var(--weight-medium);
+}
+
+.browserTitle {
+  fill: var(--color-strong);
+  font-size: var(--text-13);
+  font-weight: var(--weight-medium);
+}
+
+/* Readouts: what each part knows or decides right now. */
+
+.readout {
+  fill: var(--color-subtle);
+  font-size: var(--text-12);
+  font-variant-numeric: tabular-nums;
+  transition: fill var(--duration-ui) ease;
+}
+
+.readout[data-look="code"],
+.readout[data-look="name"] {
+  font-family: var(--font-mono);
+}
+
+.readout[data-look="code"] {
+  fill: var(--color-default);
+}
+
+.readout[data-look="name"],
+.readout[data-look="screen"] {
+  fill: var(--color-strong);
+}
+
+.readout[data-look="screen"] {
+  font-size: var(--text-13);
+}
+
+/* Tones come last so they win over the looks above. */
+
+.readout[data-tone="active"] {
+  fill: var(--color-active);
+}
+
+.readout[data-tone="success"] {
+  fill: var(--color-success);
+}
+
+.readout[data-tone="failure"] {
+  fill: var(--color-failure);
+}

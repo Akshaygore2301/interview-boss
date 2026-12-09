@@ -1,0 +1,7 @@
+out
+.next
+.claude
+node_modules
+package-lock.json
+skills-lock.json
+src/components/analogy/iso

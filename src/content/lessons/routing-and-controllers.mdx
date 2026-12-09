@@ -1,0 +1,285 @@
+import { AnalogyFigure } from "@/components/analogy/AnalogyFigure";
+import { Figure } from "@/analogies/routing-and-controllers/figure";
+import Simulation from "@/simulations/routing-and-controllers";
+
+## The problem
+
+Open a shopping app. You list products, open one, add it to your cart, view your profile, and remove an item. Each tap sends a request to one server:
+
+```http
+GET /products
+GET /products/812
+POST /cart/items
+GET /users/me
+DELETE /cart/items/3
+```
+
+Each line pairs a method (`GET` reads, `POST` creates, `DELETE` removes) with a target path. (Lesson 2 covers both.)
+
+Every request arrives at one server address. Code inside picks the right handler. "Show product 812" and "remove cart item 3" need different code.
+
+Two questions follow:
+
+1. **Finding**: how does the server pick the right handler?
+2. **Organizing**: as the app grows from five routes to hundreds, how do you keep code easy to change?
+
+## The first idea
+
+The first approach uses one function with an `if` branch per request type. Node.js does this with no framework:
+
+```ts
+http.createServer((req, res) => {
+  const { method, url = "" } = req;
+
+  if (method === "GET" && url === "/products") {
+    // ...list every product
+  } else if (method === "GET" && url.startsWith("/products/")) {
+    const id = url.split("/")[2];
+    // ...find one product
+  } else if (method === "POST" && url === "/cart/items") {
+    // ...add an item to the cart
+  } else {
+    res.statusCode = 404;
+    res.end("Not found");
+  }
+});
+```
+
+This works for three request types. Then four problems appear:
+
+- **It only grows.** Every feature adds a branch. At a hundred features, the whole team edits one giant function.
+- **Path values need manual parsing.** `/products/812` needs `split`, and `/users/42/orders/7` needs more. Also, `req.url` includes the query string, so `/products?page=2` fails to match `"/products"` and returns "Not found".
+- **Order bugs stay hidden.** Put `/products/featured` below `startsWith` and it never runs. The earlier branch matches first and treats `featured` as a product ID.
+- **Everything sits together.** URL parsing, business rules, database queries, and replies share one block. Testing "a cart holds at most 50 items" requires faking a full HTTP request.
+
+The first three problems are about finding code. The fourth is about organizing it.
+
+## The idea
+
+### A table, not a chain of ifs
+
+Every `if` branch asks one question: do the method and path match? Only the answers change. Replace those branches with a table pairing each method and path with a function.
+
+That table and its lookup code form a **router**: the server component matching each request's method and path to a handler. Each row is a **route**. In Express, the Node.js framework in this course, each line adds one route:
+
+```ts
+app.get("/products", listProducts);
+app.get("/products/:id", showProduct);
+app.post("/cart/items", addCartItem);
+```
+
+Read the first line as "on `GET /products`, call `listProducts`". The router checks requests; your code lists what goes where.
+
+The method is part of the match. `GET /cart/items` and `POST /cart/items` share a path yet map to two routes and functions.
+
+### Blanks in the path
+
+Most paths carry a value, like `812` in `/products/812`. You do not want one route per product. Use a named blank: `/products/:id`. The colon marks a **route parameter**, a blank matching any value in that segment. Express stores it in `req.params`, so `/products/812` sets `req.params.id` to `"812"`.
+
+The **query string** (the part after `?`) does not affect route matching. `/products?page=2` still matches `/products`. Express puts extra values in `req.query`, fixing the `?page=2` bug.
+
+### The first match wins
+
+Express checks routes top to bottom in registration order. The first route whose method and path match runs. If none matches, Express replies 404 (Not Found).
+
+Order matters. Look at these two routes:
+
+```ts
+app.get("/users/:id", showUser);
+app.get("/users/me", showMyProfile);
+```
+
+`/users/me` hits the first row, where `:id` matches `me` like `42`. `showUser` runs for ID `me`, and `showMyProfile` never runs. Put exact routes above pattern routes: `/users/me` first, then `/users/:id`.
+
+When one table grows long, Express splits it into smaller routers per area (users, products, cart). Mount each under a prefix like `/users`, and every route inside shares that prefix.
+
+### A controller turns the request into a response
+
+The router picks which function runs. That function is a **controller**: code that receives one request type and builds its response. (Express docs call it a route handler.)
+
+A controller has three jobs:
+
+1. **Read the request**: get route parameters, query string, and body.
+2. **Request the work**: find product 812 or add a cart item.
+3. **Write the response**: set a status code (`200` found, `404` missing) and return JSON.
+
+All three jobs handle **HTTP**, the protocol of paths, headers, JSON, and status codes. The controller bridges HTTP and your program.
+
+### Keep the controller thin
+
+The router fixed finding, not organizing. You could still put input checks, business rules, database queries, emails, and status codes inside every controller. That rebuilds the giant `if` chain in smaller pieces.
+
+Two problems follow:
+
+- **Rules get trapped behind HTTP.** Suppose sign-up allows one account per email. If that check lives in the controller, a nightly spreadsheet import job cannot call it. Someone copies the rule, and two copies must stay in sync.
+- **Rules get hard to test.** Checking a duplicate email requires faking a request and inspecting a fake response.
+
+Split each feature into three layers:
+
+- The **controller** handles HTTP: it reads requests, calls a service, and writes responses. It never touches the database.
+- A **service** holds business rules like "one account per email" or "you cannot cancel a shipped order". It knows nothing about HTTP (`req`, `res`, status codes).
+- The **data access** layer, or **repository**, is the only code reading and writing the database.
+
+Each layer calls only the one below it: controller, service, data access. A thin controller maps between HTTP and a service in a few lines.
+
+Now the nightly import job and tests call the same `signUp` service directly. Martin Fowler notes the main gain: you think about one layer at a time.
+
+### Watch it all together
+
+Watch one request travel through this stack. Press Play, or press Step to move at your own pace. Watch the router scan its table, then follow the controller, service, and database. Try the "Break it" controls: send an unmatched request, or place `/users/:id` above `/users/me`.
+
+<Simulation />
+
+Notice two things. Unmatched requests run no controller and return 404. Placing the pattern above the exact route sends `/users/me` to the wrong controller, since the router stops at the first match.
+
+## Think of it like this
+
+Picture a big hotel's front desk.
+
+Watch a guest request move from reception through the route directory to the matching department desk.
+
+<AnalogyFigure>
+  <Figure />
+</AnalogyFigure>
+
+- The receptionist does not fix showers or cook dinner. They listen to your request and send you to the right department. The receptionist is the router.
+- Their directory maps bookings to reservations, repairs to maintenance, and dining to the restaurant. That list is the route table.
+- Ask for car repair, and the receptionist says no. That is a 404.
+- A reservations clerk takes your dates, checks free rooms, and gives you a key card or declines. The clerk is the controller.
+- The clerk follows the hotel's pricing and booking rules. Those rules are the service, shared across desk, phone, and website.
+- The booking system stores every record. That is the database.
+
+The Analogy has one limit. A receptionist understands intent, while a router checks your method and path top to bottom and stops at the first match.
+
+## In code
+
+Here is the users feature, split as this Lesson describes. Each file imports only the layer below it.
+
+<CodeFile name="app.ts">
+
+```ts
+import express from "express";
+import { usersRouter } from "./users.routes";
+
+const app = express();
+app.use(express.json()); // read JSON request bodies (more in Lesson 5)
+app.use("/users", usersRouter); // every route in usersRouter starts with /users
+
+// No route matched: reply 404
+app.use((req, res) => {
+  res.status(404).json({ error: "Not found" });
+});
+
+app.listen(3000);
+```
+
+</CodeFile>
+
+<CodeFile name="users.routes.ts">
+
+```ts
+import { Router } from "express";
+import * as users from "./users.controller";
+
+export const usersRouter = Router();
+
+usersRouter.get("/me", users.showMe); // specific route first
+usersRouter.get("/:id", users.show); // then the pattern
+usersRouter.post("/", users.create);
+```
+
+</CodeFile>
+
+<CodeFile name="users.controller.ts">
+
+```ts
+import type { Request, Response } from "express";
+import * as userService from "./users.service";
+
+export async function show(req: Request<{ id: string }>, res: Response) {
+  const user = await userService.findUser(req.params.id);
+  if (!user) {
+    res.status(404).json({ error: "User not found" });
+    return;
+  }
+  res.json(user);
+}
+
+export async function create(req: Request, res: Response) {
+  try {
+    const user = await userService.signUp(req.body.email, req.body.name);
+    res.status(201).json(user);
+  } catch (err) {
+    if (!(err instanceof userService.EmailTakenError)) throw err;
+    res.status(409).json({ error: "Email already registered" });
+  }
+}
+```
+
+</CodeFile>
+
+<CodeFile name="users.service.ts">
+
+```ts
+import { usersDb } from "./users.db";
+
+export class EmailTakenError extends Error {}
+
+export function findUser(id: string) {
+  return usersDb.findById(id);
+}
+
+export async function signUp(email: string, name: string) {
+  const existing = await usersDb.findByEmail(email);
+  if (existing) throw new EmailTakenError();
+  return usersDb.insert({ email, name });
+}
+```
+
+</CodeFile>
+
+Notice four details:
+
+- The routes file lists every URL in three lines. `/me` sits above `/:id`, as the Simulation showed. (`showMe` needs the signed-in user; Lesson 6 covers auth.)
+- The controller never touches the database, and the service never touches `req`, `res`, or status codes. The service throws `EmailTakenError`, and the controller maps it to HTTP `409 Conflict`.
+- `usersDb` is the data access layer, the only file querying the database (Lesson 7).
+- The controller re-throws other errors. Since Express 5, Express forwards `async` errors to its error handler automatically (Lesson 5).
+
+## When to use it, and when not to
+
+Any server with more than a few routes needs a router. Your choices are how many layers to add and how your router matches paths.
+
+- **Layers add files.** A five-route prototype does not need services and repositories everywhere. Fowler notes small programs can keep layers as plain functions in different files. Add full layers when a second caller needs a rule or when you want isolated tests.
+- **Shape checks and business rules sit in different layers.** Checking for an `email` field is a shape check; put it in the controller or middleware (Lesson 5). Checking if an email is taken is a business rule; put it in the service.
+- **Route order traps first-match routers.** Express checks routes top to bottom. Fastify, another Node.js framework, ranks routes and checks fixed paths (`/users/me`) before patterns (`/users/:id`), in any registration order.
+- **Wrong methods return 404 in Express.** Sending `PUT /cart/items` when only `GET /cart/items` exists returns 404. HTTP defines `405 Method Not Allowed` with an `Allow` header, yet Express omits it unless you add a catch-all route.
+- **Group by feature as apps grow.** Small apps group by layer (`routes/`, `controllers/`, `services/`). Fowler advises splitting large apps by feature (users, orders, payments) with layers inside.
+
+<InterviewCorner>
+  <Question q="What does a router do in a backend framework?">
+    A router matches each incoming request to its handler using the HTTP method and path. You register routes like `GET /users/:id` or `POST /orders`, and the router checks each request against them. Route parameters like `:id` let one route match many URLs, passing the value in `req.params.id`. The router ignores the query string and returns 404 when nothing matches.
+  </Question>
+  <Question q="What is the difference between a route, a controller and a service?">
+    A route is one row in the router's table: a method, a path pattern, and a controller. The controller handles HTTP by reading params, query, and body, calling a service, and returning a status code and body. The service holds business rules and knows nothing about HTTP. It calls a repository to access the database, letting HTTP endpoints, background jobs, and tests share the same service.
+  </Question>
+  <Question q="Why should controllers stay thin?">
+    Controllers depend on HTTP, while business rules do not. If a rule like "one account per email" lives in a controller, import jobs and admin scripts must duplicate it and risk drift. Rules inside controllers also force tests to fake HTTP requests and responses, while service functions run directly. Small apps can still skip services to avoid extra files.
+  </Question>
+  <Question q="You added GET /users/me, but it replies 'User not found'. What is the likely cause?">
+    The `/users/:id` route likely sits above `/users/me`. Express checks routes in registration order and stops at the first match, so `:id` captures `me`. That controller searches for user ID `"me"`, finds nothing, and returns 404. Fix it by registering exact routes before pattern routes, or use a ranked router like Fastify.
+  </Question>
+  <Question q="What is the difference between a route parameter and a query parameter?">
+    A route parameter sits in the path and identifies a resource, like `42` in `/users/42`. A query parameter follows `?` as a key-value pair, like `?page=2` or `?sort=name`, and modifies the result. The router matches only the path, so `/users?page=2` hits `/users` and exposes extra values in `req.query`. If removing a value changes which item you target, put it in the path; filters, sorts, and pages belong in the query.
+  </Question>
+
+  <InThirtySeconds>
+    A router matches each request's method and path to a handler. Express checks routes top to bottom and stops at the first match. Route parameters like `:id` match dynamic paths, and unmatched requests return 404. The matched controller handles HTTP: it reads the request, calls a service, and writes the response. Keeping business rules in services and queries in a data access layer keeps controllers thin, reusable, and testable without HTTP.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=SubuU1iOC2s" kind="video" source="Sriniously on YouTube" length="24 min">What is Routing in Backend? How Requests Find Their Way Home</Resource>
+  <Resource href="https://developer.mozilla.org/en-US/docs/Learn_web_development/Extensions/Server-side/Express_Nodejs/routes" kind="article" source="MDN" length="15 min read">Express Tutorial Part 4: Routes and controllers</Resource>
+  <Resource href="https://expressjs.com/en/guide/routing.html" kind="article" source="Express docs" length="10 min read">Routing</Resource>
+  <Resource href="https://martinfowler.com/bliki/PresentationDomainDataLayering.html" kind="article" source="Martin Fowler" length="6 min read">Presentation Domain Data Layering</Resource>
+</GoDeeper>

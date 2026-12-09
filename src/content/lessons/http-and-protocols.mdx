@@ -1,0 +1,268 @@
+import { AnalogyFigure } from "@/components/analogy/AnalogyFigure";
+import { Figure } from "@/analogies/http-and-protocols/figure";
+import Simulation from "@/simulations/http-and-protocols";
+
+## The problem
+
+In Lesson 1, packets travel from your laptop to `example.com` and back. That moves bytes, not a web page.
+
+Suppose you log in on café Wi-Fi. Three things must hold:
+
+1. **Every byte arrives.** Networks drop and reorder packets. One lost piece leaves half a message.
+2. **Both sides share a language.** The server must understand your login, and your browser must understand the answer.
+3. **No outsider reads it.** Your packets cross the café's router and many others. Any router can inspect them.
+
+## The first idea
+
+You could send raw packets in a custom format like `login alice hunter2` and trust the network.
+
+Every part fails:
+
+- **Hope fails.** Busy routers drop packets. Your laptop never learns, and the server waits forever.
+- **Custom formats fail at scale.** Browsers would need separate code for every site on Earth.
+- **Plain text leaks secrets.** The café's router reads `hunter2` directly.
+
+## The idea
+
+Computers agree on rules first. A **protocol** is a set of rules two computers follow to communicate. Loading a page stacks protocols, one per problem.
+
+### TCP: make sure everything arrives
+
+**TCP** (Transmission Control Protocol) fixes lost and disordered packets. It delivers bytes in the exact order sent.
+
+TCP opens a **connection** with a **three-way handshake**:
+
+1. Your laptop sends **SYN** (synchronise): "I want to talk. My byte numbers start here."
+2. The server replies **SYN-ACK**: "Got your number. Here is mine."
+3. Your laptop sends **ACK** (acknowledge): "Got yours."
+
+Both sides now know each other's starting numbers. That costs one round trip before data moves. Between New York and London over fibre, one round trip takes at least 56 ms.
+
+TCP then numbers every byte. The receiver sends **acknowledgements** for arrived bytes. Missing acknowledgements trigger a resend. The receiver orders all bytes before passing them to your app.
+
+One cost remains. If one packet drops, every later packet waits for the resend. That pause is **head-of-line blocking**, and it returns later.
+
+### UDP: when fast matters more than complete
+
+Some apps need speed over completeness. On a video call, audio arriving half a second late has no value. Waiting for resends causes stutter.
+
+Those apps use **UDP** (User Datagram Protocol). UDP sends each message alone with no handshake, acknowledgements, or resending. Lost packets vanish silently.
+
+Audio, video, and game updates use UDP because fresh data matters most. DNS (Lesson 1) uses UDP for normal lookups so a single question avoids a handshake round trip.
+
+### HTTP: one language for the web
+
+TCP delivers bytes, and **HTTP** (HyperText Transfer Protocol) gives them meaning. The client sends a **request**, and the server returns a **response**. HTTP/1.1 uses plain text:
+
+```http
+GET /index.html HTTP/1.1
+Host: example.com
+Accept-Language: en
+```
+
+Line one gives the **method** (`GET`), **path** (`/index.html`), and version. Next come **headers** (`Name: value`). The server answers:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: text/html
+Content-Length: 1256
+
+<!doctype html>
+<html>...
+```
+
+Line one gives the **status code** (`200`) and phrase (`OK`). Headers follow, then a blank line, then the **body** (the page).
+
+Methods state the action:
+
+- `GET` reads data.
+- `POST` sends data, such as a login form.
+- `PUT` replaces data; `PATCH` updates part of it.
+- `DELETE` removes data.
+
+The status code's first digit shows the outcome:
+
+- **2xx (success)**: `200 OK`, `201 Created`.
+- **3xx (redirect)**: `301 Moved Permanently`, `304 Not Modified` (cached copy stays valid).
+- **4xx (client error)**: `400 Bad Request`, `401 Unauthorized` (who are you?), `403 Forbidden` (not allowed), `404 Not Found`.
+- **5xx (server error)**: `500 Internal Server Error`, `503 Service Unavailable` (overloaded).
+- **1xx**: rare progress notes.
+
+**Headers** carry metadata: type (`Content-Type`), size (`Content-Length`), identity (`Authorization`, `Cookie`), and caching (`Cache-Control`).
+
+HTTP is **stateless**: each request carries no memory of earlier ones. Sites remember logins using a **cookie** the browser sends on later requests (Lesson 6).
+
+### HTTPS: keep it private
+
+HTTP over TCP travels in plain text. Any router on the path, including the café's, can read passwords or alter pages.
+
+**HTTPS** wraps HTTP inside **TLS** (Transport Layer Security), which encrypts traffic and verifies the server. TLS gives **privacy** (only both ends read data), **integrity** (both ends detect tampering), and **identity** (you reached the real server). HTTP uses **port** 80; HTTPS uses port 443. A port is a number routing data to one program on a server.
+
+After TCP connects, TLS runs its handshake. In TLS 1.3:
+
+1. **Client hello.** Your browser lists supported encryption methods and sends a **key share** (its public key half), keeping the private half secret.
+2. **Server hello.** The server picks a method and sends its key share. Each side combines the other's public half with its own private half to compute one shared secret. Neither sends its private half.
+3. **Certificate.** The server sends a **certificate** binding its public key to `example.com`, signed by a trusted **certificate authority**. It signs the handshake with its private key to prove ownership.
+4. **Finished.** Your browser verifies the certificate, and both sides confirm the shared secret. Both sides encrypt all traffic after this, including your password.
+
+If a check fails (expired certificate or wrong domain), the browser shows a warning and blocks the page. TLS 1.3 takes one round trip; TLS 1.2 needed two.
+
+### Faster: HTTP/1.1, HTTP/2 and HTTP/3
+
+Count round trips before byte one arrives: TCP, TLS, then the request. New York to London takes at least 3 × 56 = 168 ms. Pages also fetch styles, scripts, and images.
+
+**HTTP/1.1** (1997) reuses one connection across requests, unlike HTTP/1.0, which opened a new one each time. Still, one connection handles one request at a time. One slow response stalls later ones (head-of-line blocking), so browsers open up to six connections per site.
+
+**HTTP/2** (2015) uses one connection per site. It splits messages into **frames**, tags each with a **stream** (one request and response), and mixes streams together. This is **multiplexing**: slow requests stop blocking others. HTTP/2 uses binary frames and compressed headers while keeping the same methods, headers, and status codes.
+
+HTTP/2 still runs on TCP, which orders bytes strictly. One lost packet pauses every stream on that connection.
+
+**HTTP/3** (2022) replaces TCP with **QUIC** over UDP. QUIC tracks acknowledgements and resends per stream, so one lost packet stalls only its stream. QUIC folds TLS 1.3 into its handshake, opening connection and encryption in one round trip, not two. Because QUIC uses a connection ID, not your IP address, it survives Wi-Fi to mobile switches.
+
+### Watch it all together
+
+You open `example.com` on café Wi-Fi while an eavesdropper listens. Press Play to watch TCP, TLS, and a `GET` request. Use Step to go slower (some steps pair request and response). Under "HTTP version", pick 1.1 to fetch three files sequentially, or 2 to send all three on one connection.
+
+Next, try "Break it". **Drop a packet** drops packet 2 at the café router and adds a "Send over" switch. TCP resends packet 2; UDP loses it. **Skip TLS** sends plain HTTP, letting the eavesdropper read `password=hunter2`.
+
+<Simulation />
+
+TCP acknowledgements recover packet 2, and strict ordering makes packet 3 wait. TLS alone hides your password.
+
+## Think of it like this
+
+TCP is a phone call. You dial, your friend says "Hello?", and you reply "Hi, it's me." That confirms the line: the three-way handshake. If noise hides a word, your friend asks you to repeat it.
+
+UDP is shouting across a busy street. You skip setup. If a bus drowns a word, you shout the next one.
+
+HTTP is the script. Calling a pizza shop, "Can I order a large pizza?" is the request; "Yes, twenty minutes" or "Sorry, we're closed" is the response. Before sharing your card number, TLS verifies the shop (certificate) and sets a secret code (key shares).
+
+HTTP/1.1 orders one dish per call across six phones. HTTP/2 orders every dish on one call.
+
+The protocol desk below connects TCP latches, a TLS seal press, HTTP chutes, and an open UDP bypass.
+
+<AnalogyFigure>
+  <Figure />
+</AnalogyFigure>
+
+The analogy breaks once. TCP reserves no cable; both computers store numbers, and packets share cables (Lesson 1).
+
+## In code
+
+Watch these steps with `curl -v`:
+
+```bash
+curl -v https://example.com -o /dev/null
+```
+
+Trimmed output (yours may vary slightly):
+
+```text
+* Connected to example.com (172.66.147.243) port 443
+* ALPN: curl offers h2,http/1.1
+* (OUT), TLS handshake, Client hello (1):
+* (IN), TLS handshake, Server hello (2):
+* (IN), TLS handshake, Certificate (11):
+* (IN), TLS handshake, CERT verify (15):
+* (IN), TLS handshake, Finished (20):
+* (OUT), TLS handshake, Finished (20):
+* SSL connection using TLSv1.3
+* ALPN: server accepted h2
+*  subject: CN=example.com
+*  SSL certificate verify ok.
+> GET / HTTP/2
+> Host: example.com
+> Accept: */*
+>
+< HTTP/2 200
+< content-type: text/html; charset=utf-8
+< alt-svc: h3=":443"; ma=86400
+```
+
+`*` marks notes, `>` shows sent data, and `<` shows received data. "Connected" finishes TCP. Next runs TLS, including "CERT verify" and picking HTTP/2 ("h2"). Then come request and response. `curl` prints them as text even when HTTP/2 sends binary frames. The `alt-svc` header advertises HTTP/3.
+
+On the server, Express gives your handler the request and lets you set status codes and headers:
+
+<CodeFile name="server.ts">
+```ts
+app.use(express.json()); // read JSON request bodies
+
+// GET /users/42: read one user
+app.get("/users/:id", (req, res) => {
+  const user = users.get(req.params.id);
+  if (!user) {
+    res.status(404).json({ error: "No user with that id" });
+    return;
+  }
+  res.json(user); // status 200, header Content-Type: application/json
+});
+
+// POST /users: create a user from the request body
+app.post("/users", (req, res) => {
+  const user = createUser(req.body);
+  res
+    .status(201) // Created
+    .location(`/users/${user.id}`) // header saying where the new user lives
+    .json(user);
+});
+```
+</CodeFile>
+
+Your route code handles no handshakes or encryption. Lower layers handle TCP, TLS, and the HTTP version, presenting identical requests across HTTP/1.1, HTTP/2, and HTTP/3.
+
+## When to use it, and when not to
+
+- **TCP or UDP.** Use TCP when every byte matters: pages, APIs, downloads. Use UDP when late data has no value (calls, games) or for DNS lookups. Use QUIC for complete delivery without head-of-line blocking.
+- **Always use HTTPS.** TLS 1.3 costs one round trip per connection. Without it, routers can read or change passwords and cookies. Auto-renew certificates to avoid browser warnings.
+- **Reuse connections.** Every new connection pays two handshakes. HTTP/1.1 and newer reuse connections by default, which matters most in server-to-server calls.
+- **Let lower layers pick HTTP.** Browser and server negotiate it during TLS. Load balancers or CDNs often handle HTTP/2 (many files) and HTTP/3 (lossy networks like trains).
+- **HTTP is request and response.** The client always speaks first. Chat or live scores need another pattern (Lesson 13).
+
+<InterviewCorner>
+  <Question q="What is the difference between TCP and UDP?">
+    TCP opens a connection with a three-way handshake, numbers bytes, waits for acknowledgements, and resends lost packets. The receiver gets every byte in order.
+
+    UDP sends each datagram alone with no handshake, acknowledgements, or resending. It starts faster, while packets may drop or reorder.
+
+    Use TCP for pages, APIs, and downloads where every byte matters. Use UDP for voice, video, games, and DNS, or QUIC for per-stream recovery on UDP.
+  </Question>
+  <Question q="Walk me through the TCP three-way handshake. Why three steps?">
+    The client sends SYN with its starting sequence number. The server replies SYN-ACK, acknowledging that number and sending its own. The client sends ACK for the server's number to open the connection.
+
+    Three is the fewest messages for both sides to share starting numbers and confirm receipt. The TCP spec also blocks old, delayed SYN packets from opening stale connections.
+
+    This costs one round trip before data moves, making connection reuse vital.
+  </Question>
+  <Question q="What happens during a TLS handshake, and what does HTTPS protect against?">
+    After TCP connects, the client sends supported TLS versions, ciphers, and its key share. The server picks parameters and returns its key share, certificate, and a signature proving private-key ownership. Both sides compute matching session keys without sending them, confirm with Finished, and the browser verifies the certificate.
+
+    HTTPS gives privacy, integrity, and authentication: outsiders cannot read traffic, alter it silently, or impersonate the server.
+
+    TLS 1.3 finishes in one round trip, down from two in TLS 1.2.
+  </Question>
+  <Question q="How do HTTP/1.1, HTTP/2 and HTTP/3 differ?">
+    HTTP/1.1 sends plain text and reuses connections, one request at a time. Browsers open up to six connections per site for parallel fetches.
+
+    HTTP/2 keeps the same methods, headers, and status codes in binary frames with compressed headers. It multiplexes streams on one connection, while TCP still stalls all streams on packet loss.
+
+    HTTP/3 uses QUIC over UDP to recover lost packets per stream. QUIC also folds TLS 1.3 into its handshake and survives network switches.
+  </Question>
+  <Question q="What do the status code classes mean? What is the difference between 401 and 403?">
+    The first digit sets the class: 2xx succeeds, 3xx redirects, 4xx flags client errors, and 5xx flags server failures. 1xx notes progress and appears rarely.
+
+    401 Unauthorized means missing, wrong, or expired credentials, so the client must log in and retry. 403 Forbidden means the server understands and refuses the request, so retrying fails.
+
+    401 checks authentication (who are you?), while 403 checks authorization (what may you do?).
+  </Question>
+
+  <InThirtySeconds>
+    Loading a page stacks protocols. TCP opens a connection via a three-way handshake and delivers bytes in order; UDP trades that for speed. HTTP adds requests, responses, methods, status codes, and headers; HTTPS wraps it in TLS for privacy and identity. HTTP/2 multiplexes streams on one connection, and HTTP/3 uses QUIC over UDP so packet loss stalls one stream.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=UMwQjFzTQXw" kind="video" source="ByteByteGo on YouTube" length="8 min">HTTP 1 Vs HTTP 2 Vs HTTP 3!</Resource>
+  <Resource href="https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/Overview" kind="article" source="MDN" length="10 min read">Overview of HTTP</Resource>
+  <Resource href="https://dnsimple.com/comics/how-https-works/" kind="article" source="DNSimple" length="12 min read">How HTTPS works (a comic)</Resource>
+  <Resource href="https://hpbn.co/building-blocks-of-tcp/" kind="article" source="Ilya Grigorik, High Performance Browser Networking" length="30 min read">Building Blocks of TCP</Resource>
+</GoDeeper>

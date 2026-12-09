@@ -1,0 +1,183 @@
+import { AnalogyFigure } from "@/components/analogy/AnalogyFigure";
+import { Figure } from "@/analogies/how-the-internet-works/figure";
+import Simulation from "@/simulations/how-the-internet-works";
+
+## The problem
+
+You type `example.com` into your browser and press Enter. Less than a second later, the page appears on your screen.
+
+Your laptop sits in your room. The computer that holds that page can sit in another country. No cable runs directly between them. Billions of devices are online, yet your request finds the right machine and the page comes back.
+
+This raises two questions that the internet solves:
+
+1. **Finding:** how does your laptop locate that one computer?
+2. **Delivering:** how does data cross machines that no single group controls?
+
+## The first idea
+
+The first idea is to connect computers directly with cables. Two computers need one cable. Three computers need three cables so each can reach the others.
+
+This plan fails fast. Ten computers need 45 cables. Every new computer needs a cable to every computer already on the network. One billion computers would need about 500 quadrillion cables. Adding one laptop would require a billion new cables.
+
+A second idea is one giant central computer that connects to everyone and passes every message. Now you only need a billion cables. But that one machine must process every message in the world. If it breaks, the whole internet stops.
+
+Both ideas fail for the same reason. They give every pair its own cable, or send every message through one place. The internet does neither.
+
+## The idea
+
+The internet is a **network of networks**. Your laptop joins a small network at home. Your home network connects to your internet provider. Your provider connects to other providers. Every network reaches every other network through a chain of links. No single machine controls the whole system.
+
+Four ideas make this work. Each idea solves a problem the last one leaves behind.
+
+### Every device gets an address
+
+To send data to a computer, you need a way to name it. On the internet, that name is an **IP address**: a number that points to a device, like a street address points to a house.
+
+The older kind, IPv4, uses four numbers from 0 to 255 with dots between them, like `203.0.113.10`. Each IPv4 address is 32 bits long, which gives about 4.3 billion addresses. That is not enough today. The newer kind, IPv6, uses 128-bit addresses. That gives about 3.4 × 10³⁸ addresses, enough for every device on Earth many times over.
+
+### Names are for people, numbers are for machines
+
+You do not type `203.0.113.10`. You type `example.com`. People remember names, but routers only read numbers. Something must change names into numbers.
+
+That system is **DNS** (Domain Name System): the internet's address book. When you visit a site, your browser checks if it saved the address from a recent visit. If not, it asks a **DNS resolver**, usually run by your internet provider. The resolver asks a chain of servers:
+
+1. A **root server**, which points to the servers for `.com`.
+2. The **`.com` servers**, which point to the server for `example.com`.
+3. The **authoritative server** for `example.com`, which holds the IP address.
+
+The resolver sends the IP address back to your browser. Both **cache** the answer, saving it for a set time. Your next visit uses the saved answer and skips the chain.
+
+### Big messages travel in small pieces
+
+Now your laptop has the IP address. A web page can hold millions of bytes, and networks do not send it as one long stream. They split data into **packets**: small pieces, each with a **header** and a **payload**.
+
+- The **header** acts like the outside of an envelope. It holds the source address, destination address, sequence number, and an error check.
+- The **payload** holds the slice of data.
+
+On most networks, a packet holds up to about 1,500 bytes. A 2 MB web page splits into more than 1,000 packets.
+
+Splitting data helps in two ways. First, many people share the same cables. Small pieces let everyone take turns so one large download does not block others. Second, if a packet gets lost, the sender resends only that piece, not the whole page.
+
+### Routers send packets, one hop at a time
+
+A **router** connects networks and sends packets between them. When a packet arrives, the router reads the destination address in the header. It looks up that address in its **routing table** (a list of next directions) and sends the packet to the next network. Each move from one router to the next is a **hop**.
+
+No router knows the whole path. Each router chooses only the next hop. Big networks share which addresses they can reach using a protocol called **BGP**, which keeps routing tables current.
+
+Links get busy or break, so packets from one page can take different paths and arrive out of order. The internet does not promise to deliver packets in order, or at all. Your laptop uses **TCP** to put packets back in order by sequence number and ask again for missing ones. (Lesson 2 covers TCP closely.)
+
+### Watch it all together
+
+Watch one visit to `example.com`, from typing the name to loading the page. Press Play, or use Step to move at your own pace. Then try the "Break it" controls: cut a cable between two routers, or take the DNS server down.
+
+<Simulation />
+
+Notice two results. When you cut a cable, the page still loads because routers send packets on another path. When DNS goes down, nothing loads even when the server works: your laptop never learns the server's address.
+
+### Clients and servers
+
+You will see two more terms in every Lesson from here on. A **client** is the program that sends a request, like your browser. A **server** is a computer that waits for requests and sends replies, like the machine holding `example.com`. These are roles, not hardware types. Your laptop can run a server, and a server acts as a client when it asks another server for data.
+
+## Think of it like this
+
+Imagine sending a long book to a friend by post, when the post office only accepts postcards.
+
+- Your friend's **street address** is the IP address.
+- Your **address book** turns their name into that address. That is DNS.
+- Hundreds of **numbered postcards** carry the book's pages. Those are packets.
+- Each **sorting office** reads the address and sends the card to a closer office. Those are routers.
+- Your friend puts the cards **in number order** and asks you to resend missing card 47. That is TCP.
+
+The figure below shows one sorting office as a desk. The reader checks each parcel's address against the table at the back, and the shuttle sends it down one of three lanes. Click it to send the next parcel.
+
+<AnalogyFigure>
+  <Figure />
+</AnalogyFigure>
+
+This analogy differs in one way: post takes days, while packets take milliseconds. A packet crosses an ocean faster than you blink.
+
+## In code
+
+You can inspect DNS and routing from your terminal:
+
+```bash
+nslookup example.com     # ask DNS for the IP address of example.com
+traceroute example.com   # list the routers your packets pass through
+```
+
+(On Windows, use `tracert`.) `traceroute` prints one line per hop, showing how many routers sit between you and the server.
+
+A Node.js program does the same two steps when it calls a server:
+
+<CodeFile name="visit.ts">
+```ts
+import { lookup } from "node:dns/promises";
+
+// Step 1: turn the name into an IP address (DNS)
+const { address } = await lookup("example.com");
+console.log(address);
+
+// Step 2: send a request to that address and read the reply
+const response = await fetch("https://example.com");
+console.log(response.status); // 200 means "here is your page"
+
+```
+</CodeFile>
+
+`fetch` runs the DNS lookup automatically. We split it out here so you can see both steps.
+
+## When to use it, and when not to
+
+You cannot opt out of the internet, but its design creates four trade-offs in every system you build:
+
+- **Shared cables mean variable speed.** Packets share the same links, which keeps networks cheap. But timing varies, so two packets of one video call can arrive at different speeds and cause stutter.
+- **Routing works around damage, not loss.** A broken cable rarely stops a site. But the network does not promise delivery or order, so a layer on top (usually TCP) must check.
+- **DNS is a single point of failure.** Caching hides most lookup delay. But if DNS fails, users cannot reach your site even when your servers are healthy.
+- **Distance adds delay.** Every hop and kilometre takes time. Large sites place copies in many countries so packets travel less distance (covered in Caching and Scaling).
+
+<InterviewCorner>
+  <Question q="What happens when you type a URL into a browser and press Enter?">
+    First, the browser finds the server's IP address. It checks its cache, then asks a DNS resolver, which walks from a root server to `.com` to the site's authoritative server.
+
+    Next, the browser opens a TCP connection (plus TLS for HTTPS) and sends an HTTP request. Routers send the request and reply as packets, one hop at a time.
+
+    Your machine uses TCP to put the reply packets in order. The browser then renders the HTML and fetches images, styles, and scripts the same way.
+  </Question>
+  <Question q="What is DNS, and how does a lookup work?">
+    DNS turns human names like `example.com` into IP addresses that routers can read.
+
+    The browser checks its own cache first. If it finds nothing, it asks a recursive resolver, usually run by the internet provider. The resolver asks a root server, then a `.com` server, then the domain's authoritative server to get the IP address.
+
+    Each level caches the answer for its time-to-live (TTL), so most lookups stop at the resolver.
+  </Question>
+  <Question q="Why is data sent in packets instead of one continuous stream?">
+    Packets let many users share the same cables, taking turns piece by piece. One large download cannot block everyone else.
+
+    Packets also make recovery cheap. If one piece gets lost, the sender resends only that piece. If a link breaks, later packets take another path.
+
+    The trade-off is that packets can arrive late, out of order, or never. A protocol like TCP must reorder them and request missing pieces.
+  </Question>
+  <Question q="What does a router do?">
+    A router connects networks and sends packets between them. For each packet, it reads the destination IP address, checks its routing table, and sends the packet to the next hop.
+
+    No router knows the full path. Large networks share reachable addresses using BGP, so routing tables update when links go up or down.
+  </Question>
+  <Question q="A user says your site is down, but your servers are healthy. What could it be?">
+    DNS is a common cause. If DNS records are wrong or name servers fail, browsers cannot find the IP address and requests never reach your servers.
+
+    I would test name resolution with `nslookup` from several networks and check if stale records remain cached.
+
+    Other causes include a routing issue on the path or a bad TLS certificate, which users also report as "down".
+  </Question>
+
+  <InThirtySeconds>
+    The internet is a network of networks where every device has an IP address and DNS turns names into addresses. Data travels as small packets that routers send one hop at a time. Because packets can take different paths or get lost, TCP on the receiving machine puts them back in order.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=AYdF7b3nMto" kind="video" source="Code.org on YouTube, with Vint Cerf" length="6 min">The Internet: Packets, Routing & Reliability</Resource>
+  <Resource href="https://developer.mozilla.org/en-US/docs/Learn_web_development/Howto/Web_mechanics/How_does_the_Internet_work" kind="article" source="MDN" length="8 min read">How does the Internet work?</Resource>
+  <Resource href="https://dnsimple.com/comics/how-dns-works/" kind="article" source="DNSimple" length="10 min read">How DNS works (a comic)</Resource>
+</GoDeeper>
+```

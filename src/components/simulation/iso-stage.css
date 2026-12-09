@@ -1,0 +1,136 @@
+/*
+ * Isometric simulation stages share the exact anatomy light-theme tokens from
+ * analogy.css, plus semantic accent states for active, success and failure
+ * lamps, pucks and rail conduits.
+ */
+.iso.iso-sim-stage[data-theme="light"] {
+  --anatomy-page: var(--color-bg);
+  --anatomy-card: var(--color-bg);
+  --anatomy-text: var(--color-default);
+  --anatomy-strong: var(--color-strong);
+  --anatomy-muted: var(--color-subtle);
+
+  --anatomy-paper: var(--color-bg);
+  --anatomy-face: var(--color-bg);
+  --anatomy-top: var(--color-bg);
+  --anatomy-shade-0: var(--color-line);
+  --anatomy-shade-1: color-mix(in srgb, var(--color-line) 60%, var(--color-border));
+  --anatomy-shade-2: color-mix(in srgb, var(--color-line) 30%, var(--color-border));
+  --anatomy-shade-3: var(--color-bg-selected);
+  --anatomy-lit-top: var(--color-bg);
+  --anatomy-lit-shade: var(--color-bg-selected);
+
+  --anatomy-hi: var(--color-strong);
+  --anatomy-mid: var(--color-subtle);
+  --anatomy-lo: color-mix(in srgb, var(--color-subtle) 55%, var(--color-line));
+  --anatomy-faint: var(--color-line);
+  --anatomy-lit: var(--color-strong);
+  --anatomy-dot: var(--color-default);
+  --anatomy-halo: var(--color-subtle);
+  --anatomy-halo-opacity: 0.24;
+
+  --anatomy-red: var(--color-failure);
+  --anatomy-green: var(--color-success);
+  --anatomy-blue: var(--color-active);
+
+  --anatomy-mono: var(--font-mono);
+  --anatomy-ease: var(--ease-drawer);
+
+  background: var(--color-bg);
+}
+
+.iso-sim-stage .iso-svg {
+  display: block;
+  width: 100%;
+  min-width: 600px;
+  height: auto;
+}
+
+/* Status lamps and indicators on isometric simulation hardware */
+.iso-sim-stage .iso-sim-lamp {
+  transition: opacity var(--duration-ui) var(--ease-out);
+}
+
+.iso-sim-stage .iso-sim-lamp[data-tone="active"] .iso-fill,
+.iso-sim-stage .iso-sim-lamp[data-tone="active"] .iso-top {
+  fill: var(--color-active);
+}
+
+.iso-sim-stage .iso-sim-lamp[data-tone="active"] .iso-edge {
+  stroke: var(--color-active);
+}
+
+.iso-sim-stage .iso-sim-lamp[data-tone="success"] .iso-fill,
+.iso-sim-stage .iso-sim-lamp[data-tone="success"] .iso-top {
+  fill: var(--color-success);
+}
+
+.iso-sim-stage .iso-sim-lamp[data-tone="success"] .iso-edge {
+  stroke: var(--color-success);
+}
+
+.iso-sim-stage .iso-sim-lamp[data-tone="failure"] .iso-fill,
+.iso-sim-stage .iso-sim-lamp[data-tone="failure"] .iso-top {
+  fill: var(--color-failure);
+}
+
+.iso-sim-stage .iso-sim-lamp[data-tone="failure"] .iso-edge {
+  stroke: var(--color-failure);
+}
+
+/* Packet/token pucks highlight with semantic outline when active/success/failure */
+.iso-sim-stage .iso-sim-puck[data-tone="active"] .iso-edge {
+  stroke: var(--color-active);
+}
+
+.iso-sim-stage .iso-sim-puck[data-tone="active"] .iso-top {
+  fill: color-mix(in srgb, var(--color-active) 14%, var(--color-bg));
+}
+
+.iso-sim-stage .iso-sim-puck[data-tone="success"] .iso-edge {
+  stroke: var(--color-success);
+}
+
+.iso-sim-stage .iso-sim-puck[data-tone="success"] .iso-top {
+  fill: color-mix(in srgb, var(--color-success) 14%, var(--color-bg));
+}
+
+.iso-sim-stage .iso-sim-puck[data-tone="failure"] .iso-edge {
+  stroke: var(--color-failure);
+}
+
+.iso-sim-stage .iso-sim-puck[data-tone="failure"] .iso-top {
+  fill: color-mix(in srgb, var(--color-failure) 14%, var(--color-bg));
+}
+
+/* Dimmed hardware (e.g. downed DNS, bypassed cartridge, inactive path) */
+.iso-sim-stage .iso-sim-dim {
+  opacity: 0.36;
+  transition: opacity var(--duration-ui) var(--ease-out);
+}
+
+.iso-sim-stage .iso-sim-live {
+  opacity: 1;
+  transition: opacity var(--duration-ui) var(--ease-out);
+}
+
+/* Semantic readout text engraved or displayed on bench screens */
+.iso-sim-stage .iso-sim-text[data-tone="active"] {
+  fill: var(--color-active);
+}
+
+.iso-sim-stage .iso-sim-text[data-tone="success"] {
+  fill: var(--color-success);
+}
+
+.iso-sim-stage .iso-sim-text[data-tone="failure"] {
+  fill: var(--color-failure);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iso-sim-stage .iso-sim-lamp,
+  .iso-sim-stage .iso-sim-dim,
+  .iso-sim-stage .iso-sim-live {
+    transition: none;
+  }
+}

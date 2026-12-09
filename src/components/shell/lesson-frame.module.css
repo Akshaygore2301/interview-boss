@@ -1,0 +1,146 @@
+/* Breakout grid: everything sits in the reading column, .wide spans wider. */
+.article {
+  display: grid;
+  grid-template-columns:
+    [full-start] minmax(0, 1fr)
+    [wide-start] minmax(0, calc((var(--width-wide) - var(--width-reading)) / 2))
+    [content-start] min(var(--width-reading), 100%)
+    [content-end] minmax(
+      0,
+      calc((var(--width-wide) - var(--width-reading)) / 2)
+    )
+    [wide-end] minmax(0, 1fr) [full-end];
+}
+
+:where(.article > *) {
+  grid-column: content;
+}
+
+.wide {
+  grid-column: wide;
+  margin: 32px 0;
+}
+
+.header {
+  margin-bottom: 40px;
+}
+
+.eyebrow {
+  margin: 0 0 12px;
+  color: var(--color-subtle);
+  font-size: var(--text-12);
+  font-weight: var(--weight-medium);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-24);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+
+.summary {
+  margin: 8px 0 0;
+  color: var(--color-subtle);
+  font-size: var(--text-16);
+}
+
+/* Lesson prose: only direct children, so components keep their own styles. */
+.article > p,
+.article > ul,
+.article > ol,
+.article > blockquote {
+  margin: 0 0 20px;
+  font-size: var(--text-16);
+  line-height: 1.7;
+}
+
+.article > ul,
+.article > ol {
+  padding-left: 24px;
+}
+
+.article > ul > li,
+.article > ol > li {
+  margin-bottom: 6px;
+}
+
+.article > h2 {
+  margin: 48px 0 16px;
+  font-size: var(--text-18);
+  line-height: 1.35;
+}
+
+.header + h2 {
+  margin-top: 0;
+}
+
+.article > h3 {
+  margin: 32px 0 12px;
+  font-size: var(--text-16);
+}
+
+.article > blockquote {
+  padding-left: 16px;
+  border-left: var(--stroke) solid var(--color-subtle);
+  color: var(--color-subtle);
+}
+
+.article > hr {
+  margin: 40px 0;
+  border: 0;
+  border-top: var(--stroke) solid var(--color-border);
+}
+
+:where(.article) :not(pre) > code {
+  padding: 1px 5px;
+  border-radius: var(--radius-s);
+  background: var(--color-bg-selected);
+  color: var(--color-strong);
+  font-size: 0.875em;
+}
+
+:where(.article > p, .article > ul, .article > ol) a {
+  color: var(--color-strong);
+  text-decoration-color: var(--color-subtle);
+  text-underline-offset: 3px;
+}
+
+.pager {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 64px;
+  padding-top: 24px;
+  border-top: var(--stroke) solid var(--color-border);
+}
+
+.pagerLink {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  border-radius: var(--radius-m);
+  color: var(--color-strong);
+  font-size: var(--text-14);
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .pagerLink:hover {
+    background: var(--color-bg-selected);
+  }
+}
+
+.pagerNext {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.pagerLabel {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  color: var(--color-subtle);
+  font-size: var(--text-12);
+}
