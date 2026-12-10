@@ -6,7 +6,6 @@ import "./globals.css";
 
 const inter = Inter({
   subsets: ["latin"],
-  style: ["normal", "italic"],
   variable: "--font-inter",
 });
 

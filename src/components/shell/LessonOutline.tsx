@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import styles from "./lesson-frame.module.css";
 
@@ -17,8 +17,10 @@ type Props = {
 };
 
 export function LessonOutline({ outline, contentId }: Props) {
-  const [reading, setReading] = useState({ currentId: "", progress: 0 });
-  const mobileOutline = useRef<HTMLDetailsElement>(null);
+  const [reading, setReading] = useState({
+    currentId: outline.sections[0]?.id ?? "",
+    progress: 0,
+  });
 
   useEffect(() => {
     const content = document.getElementById(contentId);
@@ -120,12 +122,11 @@ export function LessonOutline({ outline, contentId }: Props) {
         {outlineContent}
       </div>
       <details
-        ref={mobileOutline}
         className={styles.mobileOutline}
         style={{ "--progress": reading.progress / 100 } as React.CSSProperties}
         onClick={(event) => {
-          if ((event.target as Element).closest("a") && mobileOutline.current)
-            mobileOutline.current.open = false;
+          if ((event.target as Element).closest("a"))
+            event.currentTarget.open = false;
         }}
       >
         <summary>

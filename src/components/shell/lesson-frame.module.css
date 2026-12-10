@@ -122,6 +122,11 @@
   white-space: nowrap;
 }
 
+/* .outline clips overflow, so the focus ring sits inside the summary. */
+.mobileOutline summary:focus-visible {
+  outline-offset: -2px;
+}
+
 .mobileOutline summary::-webkit-details-marker {
   display: none;
 }
@@ -238,7 +243,8 @@
   padding-bottom: 16px;
 }
 
-@media (min-width: 1100px) {
+/* The outline moves beside the text once the right column fits a 960px breakout. */
+@media (min-width: 1360px) {
   .readerGrid {
     display: grid;
     grid-template-columns: minmax(0, 1fr) var(--width-reading) minmax(0, 1fr);

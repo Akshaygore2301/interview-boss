@@ -2,6 +2,8 @@
  * Builds a Lesson's outline at build time and exports it from the MDX module
  * as `outline: { sections: { id, title }[], minutes }`. It also gives each
  * top-level `##` heading its id, so the outline links always match.
+ * `minutes` counts top-level prose only (paragraphs, lists and quotes), so it
+ * leaves out code, Simulations and the Interview corner.
  */
 
 // Sections that components render instead of a `##` heading in the MDX.
@@ -17,13 +19,15 @@ const wordsPerMinute = 200;
 export default function remarkLessonOutline() {
   return (tree) => {
     const sections = [];
-    const usedIds = new Set();
+    const usedIds = new Set(
+      Object.values(componentSections).map(({ id }) => id),
+    );
     let words = 0;
 
     for (const node of tree.children) {
       if (node.type === "heading" && node.depth === 2) {
         const title = textOf(node);
-        const id = uniqueId(slugify(title), usedIds);
+        const id = uniqueId(slugify(title) || "section", usedIds);
         node.data = {
           ...node.data,
           hProperties: { ...node.data?.hProperties, id },
@@ -49,6 +53,7 @@ const blockContainers = new Set(["list", "listItem", "blockquote"]);
 
 function textOf(node) {
   if (node.type === "text" || node.type === "inlineCode") return node.value;
+  if (node.type === "break") return " ";
   const separator = blockContainers.has(node.type) ? " " : "";
   return (node.children ?? []).map(textOf).join(separator);
 }
