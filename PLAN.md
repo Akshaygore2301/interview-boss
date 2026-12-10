@@ -5,7 +5,7 @@ Interview Boss teaches backend engineering and system design from first principl
 ## Decisions
 
 - **Audience**: developers (junior to mid, or switching careers) preparing for backend and system design interviews. Write in plain English inspired by ASD-STE100: simple everyday words, active voice, short sentences (under 20 words, hard cap 25), no idioms, and no term used before the problem that needs it. Depth stops at what an interview expects.
-- **Stack**: Next.js App Router, TypeScript, fully static export. Lessons are MDX, Simulations are React components (SVG + Motion). No backend, accounts, quizzes or progress tracking.
+- **Stack**: Next.js App Router, TypeScript, fully static export. Lessons are MDX, Simulations are React components (SVG + Motion). No backend, accounts, quizzes or saved progress.
 - **Code examples**: Node.js + Express in TypeScript. Short snippets, syntax highlighted, not runnable.
 - **Length**: 6-8 minutes of reading per Lesson (~1,200-1,600 words of prose), not counting code, model answers or time in the Simulation.
 - **Accuracy**: every factual claim is checked against the Lesson's Go deeper sources. The user reviews every Lesson before it counts as done.
@@ -62,14 +62,15 @@ Made with the anatomy skill (`wheresryan22/anatomy`), only in the Analogy sectio
 
 ## Design system
 
-- **Font**: system stack (`-apple-system, BlinkMacSystemFont, "SF Pro Text", ...`), which renders SF Pro on Apple devices. Weights 400 and 500 only.
-- **Sizes**: 12, 13 (UI base), 14, 16 (Lesson prose), 18, 24 (largest).
-- **Colors**: subtle `#7F7F7F`, default `#5D5D5D`, strong `#292929`, bg-selected `#F5F5F5`, border `#F2F2F2`, plus 2-3 muted accents for Simulations (success, failure, in flight). Light theme only.
+- **Fonts**: Inter for prose and UI, Geist Mono for code and metadata, loaded with `next/font/google`, which self-hosts them in the static build. Weights 400, 500 and 600. Licenses live in `public/font-licenses/`.
+- **Sizes**: 12–24px for UI and headings, 16px for Lesson prose, and a fluid 28–44px display size for page titles.
+- **Colors**: warm off-white, dark text, subtle borders, and a muted green accent. Simulation colors mark success, failure, and activity. Shared values live in `src/styles/tokens.css`. Light theme only.
 - **Icons**: Lucide at stroke width 1, behind one `Icon` component so swapping to Nucleo later touches one file.
 
 ## Layout
 
-- Left sidebar lists Parts and their Lessons.
+- A Curriculum button in the header opens a drawer that lists Parts and their Lessons.
+- Each Lesson with sections has an outline, built at compile time. It sits sticky beside the text on wide screens and becomes a sticky, collapsible bar on smaller screens. It shows the current section, reading progress, and estimated reading time.
 - Lesson text sits in a reading column of about 680px; Simulations break out to about 960px.
 - Each Lesson ends with previous/next links.
 - The home page is a curriculum map: every Part, its Lessons, and one line on each.
@@ -84,6 +85,7 @@ Fixed up front so tickets running in parallel never edit the same file.
 - `src/content/lessons/<slug>.mdx`: one file per Lesson
 - `src/simulations/<slug>/`: one folder per Simulation (stubs created in T10)
 - `src/analogies/<slug>/`: optional analogy figure
+- `src/remark-lesson-outline.mjs`: builds each Lesson's outline and section heading ids at compile time
 - `src/components/`: shared UI (shell, Lesson template, Simulation framework, `Icon`)
 - `src/styles/`: design tokens
 - `docs/lesson-authoring.md`: the brief every Lesson ticket follows

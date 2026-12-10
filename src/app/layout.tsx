@@ -1,7 +1,18 @@
 import type { Metadata } from "next";
+import { Geist_Mono, Inter } from "next/font/google";
 import Script from "next/script";
 import { Shell } from "@/components/shell/Shell";
 import "./globals.css";
+
+const inter = Inter({
+  subsets: ["latin"],
+  variable: "--font-inter",
+});
+
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
+  variable: "--font-geist-mono",
+});
 
 export const metadata: Metadata = {
   title: "Interview Boss",
@@ -11,7 +22,7 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en">
+    <html lang="en" className={`${inter.variable} ${geistMono.variable}`}>
       <head>
         {process.env.NODE_ENV === "development" && (
           <Script

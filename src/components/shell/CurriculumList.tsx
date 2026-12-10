@@ -5,14 +5,14 @@ import { usePathname } from "next/navigation";
 import { lessons, parts } from "@/curriculum";
 import styles from "./shell.module.css";
 
-export function Sidebar({ onNavigate }: { onNavigate: () => void }) {
+export function CurriculumList({ onNavigate }: { onNavigate: () => void }) {
   const pathname = usePathname();
 
   return (
     <>
       {parts.map((part) => (
         <section key={part.title}>
-          <h2 className={styles.partTitle}>{part.title}</h2>
+          <h3 className={styles.partTitle}>{part.title}</h3>
           <ol className={styles.lessonList}>
             {lessons
               .filter((lesson) => lesson.part === part.title)
