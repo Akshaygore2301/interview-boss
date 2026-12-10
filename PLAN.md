@@ -62,14 +62,15 @@ Made with the anatomy skill (`wheresryan22/anatomy`), only in the Analogy sectio
 
 ## Design system
 
-- **Fonts**: Inter Variable for prose and UI, Geist Mono for code and metadata. The static build includes both fonts.
+- **Fonts**: Inter for prose and UI, Geist Mono for code and metadata, loaded with `next/font/google`, which self-hosts them in the static build. Weights 400, 500 and 600. Licenses live in `public/font-licenses/`.
 - **Sizes**: 12–24px for UI and headings, 16px for Lesson prose, and a fluid 28–44px display size for page titles.
 - **Colors**: warm off-white, dark text, subtle borders, and a muted green accent. Simulation colors mark success, failure, and activity. Shared values live in `src/styles/tokens.css`. Light theme only.
 - **Icons**: Lucide at stroke width 1, behind one `Icon` component so swapping to Nucleo later touches one file.
 
 ## Layout
 
-- The Curriculum drawer lists Parts and their Lessons. Each Lesson with sections has a sticky On this page outline on desktop and a collapsible outline on smaller screens. The outline shows the current section, reading progress, and estimated reading time.
+- A Curriculum button in the header opens a drawer that lists Parts and their Lessons.
+- Each Lesson with sections has an outline, built at compile time. It sits sticky beside the text on wide screens and becomes a sticky, collapsible bar on smaller screens. It shows the current section, reading progress, and estimated reading time.
 - Lesson text sits in a reading column of about 680px; Simulations break out to about 960px.
 - Each Lesson ends with previous/next links.
 - The home page is a curriculum map: every Part, its Lessons, and one line on each.
@@ -84,6 +85,7 @@ Fixed up front so tickets running in parallel never edit the same file.
 - `src/content/lessons/<slug>.mdx`: one file per Lesson
 - `src/simulations/<slug>/`: one folder per Simulation (stubs created in T10)
 - `src/analogies/<slug>/`: optional analogy figure
+- `src/remark-lesson-outline.mjs`: builds each Lesson's outline and section heading ids at compile time
 - `src/components/`: shared UI (shell, Lesson template, Simulation framework, `Icon`)
 - `src/styles/`: design tokens
 - `docs/lesson-authoring.md`: the brief every Lesson ticket follows

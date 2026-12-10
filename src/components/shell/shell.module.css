@@ -62,8 +62,7 @@
   max-height: none;
   margin: 0;
   padding: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
+  overflow: hidden;
   background: var(--color-bg);
   color: var(--color-default);
   border: 0;
@@ -74,12 +73,15 @@
   background: var(--color-overlay);
 }
 
-.sidebar {
-  min-height: 100%;
+/* The nav scrolls, not the dialog, so its scrollbar is not a backdrop click. */
+.drawerNav {
+  height: 100%;
   padding: 16px 20px 40px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
-.sidebarHeader {
+.drawerHeader {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -87,7 +89,7 @@
   padding-left: 8px;
 }
 
-.sidebarHeader h2 {
+.drawerHeader h2 {
   margin: 0;
   font-size: var(--text-18);
 }

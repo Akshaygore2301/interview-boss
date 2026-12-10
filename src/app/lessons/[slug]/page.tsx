@@ -1,6 +1,8 @@
+import type { MDXContent } from "mdx/types";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { LessonFrame } from "@/components/shell/LessonFrame";
+import type { Outline } from "@/components/shell/LessonOutline";
 import { getLesson, lessons } from "@/curriculum";
 
 export const dynamicParams = false;
@@ -28,9 +30,14 @@ export default async function LessonPage({
   const found = getLesson(slug);
   if (!found) notFound();
 
-  const { default: Content } = await import(`@/content/lessons/${slug}.mdx`);
+  const {
+    default: Content,
+    outline,
+  }: { default: MDXContent; outline: Outline } = await import(
+    `@/content/lessons/${slug}.mdx`
+  );
   return (
-    <LessonFrame {...found}>
+    <LessonFrame {...found} outline={outline}>
       <Content />
     </LessonFrame>
   );

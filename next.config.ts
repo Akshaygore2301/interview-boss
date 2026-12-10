@@ -1,5 +1,6 @@
 import createMDX from "@next/mdx";
 import type { NextConfig } from "next";
+import path from "node:path";
 
 const nextConfig: NextConfig = {
   output: "export",
@@ -8,7 +9,11 @@ const nextConfig: NextConfig = {
 
 const withMDX = createMDX({
   options: {
-    remarkPlugins: ["remark-gfm"],
+    remarkPlugins: [
+      "remark-gfm",
+      // An absolute path: the MDX loader resolves plugin names from node_modules.
+      path.resolve("src/remark-lesson-outline.mjs"),
+    ],
     rehypePlugins: [
       [
         "@shikijs/rehype",

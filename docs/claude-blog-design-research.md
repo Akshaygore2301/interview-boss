@@ -24,9 +24,9 @@ The desktop screenshot also shows tradeoffs. Large areas of whitespace delay the
 ## Ideas for Interview Boss
 
 - Preserve the readable central Lesson column and give the Lesson title and introduction a clear, spacious start.
-- Give readers direct access to sections within a Lesson, especially Interview corner. The existing sidebar already handles navigation between Lessons. [Sidebar component](../src/components/shell/Sidebar.tsx)
+- Give readers direct access to sections within a Lesson, especially Interview corner. The Curriculum drawer already handles navigation between Lessons. [Curriculum list](../src/components/shell/CurriculumList.tsx)
 - Give labels, metadata, and code a consistent secondary typographic treatment while keeping prose comfortable to read.
 - Use whitespace and subtle dividers to separate major Lesson sections, reserving stronger visual emphasis for Simulations and important actions.
 - Build a distinct Interview Boss identity around its teaching purpose. The reference's coral mascot and terminal ornament are tied to Claude Code's own brand.
 
-The project plan already specifies a roughly 680px reading column, a wider Simulation area, a curriculum sidebar, and a restrained light theme. The shared Lesson layout is the natural place to refine typography and spacing. [Interview Boss plan](../PLAN.md) · [Lesson layout styles](../src/components/shell/lesson-frame.module.css)
+The project plan already specifies a roughly 680px reading column, a wider Simulation area, curriculum navigation, and a restrained light theme. The shared Lesson layout is the natural place to refine typography and spacing. [Interview Boss plan](../PLAN.md) · [Lesson layout styles](../src/components/shell/lesson-frame.module.css)

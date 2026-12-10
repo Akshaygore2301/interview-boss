@@ -1,17 +1,26 @@
 import Link from "next/link";
 import { Icon } from "@/components/Icon";
 import type { LessonEntry } from "@/curriculum";
-import { LessonOutline } from "./LessonOutline";
+import { LessonOutline, type Outline } from "./LessonOutline";
 import styles from "./lesson-frame.module.css";
 
 type Props = {
   lesson: LessonEntry;
   previous?: LessonEntry;
   next?: LessonEntry;
+  outline: Outline;
   children: React.ReactNode;
 };
 
-export function LessonFrame({ lesson, previous, next, children }: Props) {
+const contentId = "lesson-content";
+
+export function LessonFrame({
+  lesson,
+  previous,
+  next,
+  outline,
+  children,
+}: Props) {
   return (
     <article>
       <header className={styles.header}>
@@ -27,8 +36,14 @@ export function LessonFrame({ lesson, previous, next, children }: Props) {
       </header>
 
       <div className={`${styles.readerGrid} ${styles.body}`}>
-        <LessonOutline key={lesson.slug} />
-        <div className={styles.content} data-lesson-content>
+        {outline.sections.length > 0 && (
+          <LessonOutline
+            key={lesson.slug}
+            outline={outline}
+            contentId={contentId}
+          />
+        )}
+        <div className={styles.content} id={contentId}>
           {children}
 
           <nav className={styles.pager} aria-label="Previous and next Lesson">

@@ -42,13 +42,18 @@
   line-height: 1.55;
 }
 
+/* Wider than the reading column, so Simulations can break out on both sides. */
 .body {
+  width: min(100% - 2 * var(--page-gutter), var(--width-wide));
   padding-block: clamp(24px, 4.5vw, 64px) 88px;
 }
 
 .content {
   display: grid;
-  grid-template-columns: [reading-start] minmax(0, 1fr) [reading-end wide-end];
+  grid-template-columns:
+    [wide-start] minmax(0, 1fr)
+    [reading-start] min(var(--width-reading), 100%)
+    [reading-end] minmax(0, 1fr) [wide-end];
   min-width: 0;
 }
 
@@ -56,18 +61,30 @@
   grid-column: reading;
 }
 
+/* Clears the topbar, the sticky outline bar (46px) and a 24px gap. */
 .content h2[id] {
-  scroll-margin-top: calc(var(--height-topbar) + 24px);
+  scroll-margin-top: calc(var(--height-topbar) + 46px + 24px);
 }
 
 .wide {
-  grid-column: reading-start / wide-end;
+  grid-column: wide;
   width: min(100%, var(--width-wide));
   margin: 24px 0 36px;
 }
 
 .outline {
-  margin-bottom: 28px;
+  position: sticky;
+  top: var(--height-topbar);
+  z-index: 1;
+  width: min(100%, var(--width-reading));
+  max-height: calc(100dvh - var(--height-topbar));
+  margin: 0 auto 28px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--color-bg);
+  /* Extends the background to the page edges, so wide content never shows beside the bar. */
+  box-shadow: 0 0 0 100vmax var(--color-bg);
+  clip-path: inset(0 -100vmax);
 }
 
 .desktopOutline {
@@ -87,11 +104,22 @@
 .mobileOutline summary {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 12px;
   min-height: 44px;
+  background: linear-gradient(var(--color-accent), var(--color-accent)) left
+    bottom / calc(var(--progress, 0) * 100%) 1px no-repeat;
   color: var(--color-strong);
   list-style: none;
   cursor: pointer;
+}
+
+.currentSection {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: var(--text-13);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .mobileOutline summary::-webkit-details-marker {
@@ -133,7 +161,6 @@
 
 .outlineList a[aria-current="location"] {
   color: var(--color-accent);
-  font-weight: var(--weight-semibold);
 }
 
 .outlineList a[aria-current="location"] .outlineBranch {
@@ -145,11 +172,18 @@
   padding-block: 10px;
 }
 
-.outlineList a:hover,
 .outlineList a:focus-visible {
   color: var(--color-accent);
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+@media (hover: hover) {
+  .outlineList a:hover {
+    color: var(--color-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 }
 
 .readingMeta {
@@ -174,8 +208,11 @@
   height: 8px;
   appearance: none;
   border: 0;
-  background:
-    radial-gradient(circle, var(--color-subtle) 0.65px, transparent 0.75px)
+  background: radial-gradient(
+      circle,
+      var(--color-subtle) 0.65px,
+      transparent 0.75px
+    )
     left center / 4px 4px;
 }
 
@@ -217,21 +254,26 @@
 
   .content {
     grid-column: 2 / -1;
-    grid-template-columns: [reading-start] var(
-        --width-reading
-      ) [reading-end] minmax(0, 1fr) [wide-end];
+    grid-template-columns:
+      [reading-start wide-start] var(--width-reading)
+      [reading-end] minmax(0, 1fr) [wide-end];
+  }
+
+  .content h2[id] {
+    scroll-margin-top: calc(var(--height-topbar) + 24px);
   }
 
   .outline {
-    position: sticky;
     top: calc(var(--height-topbar) + 24px);
     grid-area: 1 / 1;
     align-self: start;
+    width: auto;
     max-width: 232px;
+    box-shadow: none;
+    clip-path: none;
     max-height: calc(100dvh - var(--height-topbar) - 48px);
     margin: 0 24px 0 0;
     padding: 0 4px 4px;
-    overflow-y: auto;
   }
 
   .desktopOutline {

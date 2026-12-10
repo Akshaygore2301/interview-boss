@@ -1,27 +1,18 @@
 import type { Metadata } from "next";
-import localFont from "next/font/local";
+import { Geist_Mono, Inter } from "next/font/google";
 import Script from "next/script";
 import { Shell } from "@/components/shell/Shell";
 import "./globals.css";
 
-const inter = localFont({
-  src: [
-    { path: "./fonts/InterVariable.woff2", weight: "100 900", style: "normal" },
-    {
-      path: "./fonts/InterVariable-Italic.woff2",
-      weight: "100 900",
-      style: "italic",
-    },
-  ],
+const inter = Inter({
+  subsets: ["latin"],
+  style: ["normal", "italic"],
   variable: "--font-inter",
-  preload: false,
 });
 
-const geistMono = localFont({
-  src: "./fonts/GeistMono-Variable.woff2",
-  weight: "100 900",
+const geistMono = Geist_Mono({
+  subsets: ["latin"],
   variable: "--font-geist-mono",
-  adjustFontFallback: false,
 });
 
 export const metadata: Metadata = {
