@@ -1,5 +1,3 @@
-"use client";
-
 import * as React from "react";
 import { IsoFigure, Solid } from "@/components/analogy/iso/react/draw";
 import {

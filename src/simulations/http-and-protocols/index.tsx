@@ -1,5 +1,3 @@
-"use client";
-
 import { useMemo, useRef, useState } from "react";
 import { iso, type Point3 } from "@/components/analogy/iso/iso-kit";
 import { Dots, FaceText, Line, Solid } from "@/components/analogy/iso/react/draw";

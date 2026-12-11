@@ -1,5 +1,3 @@
-"use client";
-
 import styles from "./simulation.module.css";
 
 type Option<T> = { value: T; label: string };

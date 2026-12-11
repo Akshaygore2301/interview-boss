@@ -1,5 +1,3 @@
-"use client";
-
 import * as React from "react";
 import "@/components/analogy/iso/iso.css";
 import "./iso-stage.css";

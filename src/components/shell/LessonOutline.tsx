@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useState } from "react";
 import { Icon } from "@/components/Icon";
 import styles from "./lesson-frame.module.css";

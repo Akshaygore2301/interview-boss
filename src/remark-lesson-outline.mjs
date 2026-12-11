@@ -1,6 +1,7 @@
 /**
- * Builds a Lesson's outline at build time and exports it from the MDX module
- * as `outline: { sections: { id, title }[], minutes }`. It also gives each
+ * Builds a Lesson's outline at build time and exports it from the MDX route
+ * module as `handle.outline: { sections: { id, title }[], minutes }`, which
+ * the Lesson layout reads with `useMatches`. It also gives each
  * top-level `##` heading its id, so the outline links always match.
  * `minutes` counts top-level prose only (paragraphs, lists and quotes), so it
  * leaves out code, Simulations and the Interview corner.
@@ -45,7 +46,7 @@ export default function remarkLessonOutline() {
       sections,
       minutes: Math.max(1, Math.ceil(words / wordsPerMinute)),
     };
-    tree.children.unshift(exportConst("outline", outline));
+    tree.children.unshift(exportConst("handle", { outline }));
   };
 }
 

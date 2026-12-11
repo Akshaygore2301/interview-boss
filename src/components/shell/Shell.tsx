@@ -1,7 +1,5 @@
-"use client";
-
-import Link from "next/link";
 import { useRef } from "react";
+import { Link } from "react-router";
 import { Icon } from "@/components/Icon";
 import { CurriculumList } from "./CurriculumList";
 import styles from "./shell.module.css";
@@ -17,7 +15,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
     <div className={styles.shell}>
       <header className={styles.topbar}>
         <div className={styles.topbarInner}>
-          <Link href="/" className={styles.brand}>
+          <Link to="/" className={styles.brand}>
             Interview Boss
           </Link>
           <button

@@ -1,5 +1,3 @@
-"use client";
-
 import { motion, type Transition } from "motion/react";
 import type { Tone } from "./useSimulation";
 import styles from "./primitives.module.css";

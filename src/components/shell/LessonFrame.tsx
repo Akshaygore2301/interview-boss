@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router";
 import { Icon } from "@/components/Icon";
 import type { LessonEntry } from "@/curriculum";
 import { LessonOutline, type Outline } from "./LessonOutline";
@@ -49,7 +49,7 @@ export function LessonFrame({
           <nav className={styles.pager} aria-label="Previous and next Lesson">
             {previous ? (
               <Link
-                href={`/lessons/${previous.slug}`}
+                to={`/lessons/${previous.slug}`}
                 className={styles.pagerLink}
               >
                 <span className={styles.pagerLabel}>
@@ -62,7 +62,7 @@ export function LessonFrame({
             )}
             {next ? (
               <Link
-                href={`/lessons/${next.slug}`}
+                to={`/lessons/${next.slug}`}
                 className={`${styles.pagerLink} ${styles.pagerNext}`}
               >
                 <span className={styles.pagerLabel}>

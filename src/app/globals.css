@@ -1,5 +1,27 @@
 @import "../styles/tokens.css";
 
+/*
+ * Fallbacks sized to match Inter and Geist Mono, so text does not shift when
+ * the web fonts (self-hosted by Fontsource, imported in root.tsx) load.
+ */
+@font-face {
+  font-family: "Inter Fallback";
+  src: local("Arial");
+  ascent-override: 90.44%;
+  descent-override: 22.52%;
+  line-gap-override: 0%;
+  size-adjust: 107.12%;
+}
+
+@font-face {
+  font-family: "Geist Mono Fallback";
+  src: local("Arial");
+  ascent-override: 74.67%;
+  descent-override: 21.92%;
+  line-gap-override: 0%;
+  size-adjust: 134.59%;
+}
+
 *,
 *::before,
 *::after {

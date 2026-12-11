@@ -1,10 +1,15 @@
-import Link from "next/link";
+import { Link } from "react-router";
 import { lessons, parts } from "@/curriculum";
 import styles from "./home.module.css";
 
 export default function Home() {
   return (
     <div className={styles.home}>
+      <title>Interview Boss</title>
+      <meta
+        name="description"
+        content="Backend engineering and system design from first principles, for interviews."
+      />
       <header className={styles.intro}>
         <h1 className={styles.title}>Interview Boss</h1>
         <p className={styles.lead}>
@@ -31,16 +36,12 @@ export default function Home() {
               .map((lesson) => (
                 <li key={lesson.slug}>
                   <Link
-                    href={`/lessons/${lesson.slug}`}
+                    to={`/lessons/${lesson.slug}`}
                     className={styles.lessonLink}
                   >
-                    <span className={styles.lessonNumber}>
-                      {lesson.number}
-                    </span>
+                    <span className={styles.lessonNumber}>{lesson.number}</span>
                     <span>
-                      <span className={styles.lessonTitle}>
-                        {lesson.title}
-                      </span>
+                      <span className={styles.lessonTitle}>{lesson.title}</span>
                       <span className={styles.lessonSummary}>
                         {lesson.summary}
                       </span>

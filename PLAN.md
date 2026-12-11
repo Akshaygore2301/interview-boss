@@ -5,7 +5,7 @@ Interview Boss teaches backend engineering and system design from first principl
 ## Decisions
 
 - **Audience**: developers (junior to mid, or switching careers) preparing for backend and system design interviews. Write in plain English inspired by ASD-STE100: simple everyday words, active voice, short sentences (under 20 words, hard cap 25), no idioms, and no term used before the problem that needs it. Depth stops at what an interview expects.
-- **Stack**: Next.js App Router, TypeScript, fully static export. Lessons are MDX, Simulations are React components (SVG + Motion). No backend, accounts, quizzes or saved progress.
+- **Stack**: React with Vite and React Router (framework mode), TypeScript. Fully static: every page is prerendered to HTML at build time. Lessons are MDX, each its own route; Simulations are React components (SVG + Motion). No backend, accounts, quizzes or saved progress.
 - **Code examples**: Node.js + Express in TypeScript. Short snippets, syntax highlighted, not runnable.
 - **Length**: 6-8 minutes of reading per Lesson (~1,200-1,600 words of prose), not counting code, model answers or time in the Simulation.
 - **Accuracy**: every factual claim is checked against the Lesson's Go deeper sources. The user reviews every Lesson before it counts as done.
@@ -62,7 +62,7 @@ Made with the anatomy skill (`wheresryan22/anatomy`), only in the Analogy sectio
 
 ## Design system
 
-- **Fonts**: Inter for prose and UI, Geist Mono for code and metadata, loaded with `next/font/google`, which self-hosts them in the static build. Weights 400, 500 and 600. Licenses live in `public/font-licenses/`.
+- **Fonts**: Inter for prose and UI, Geist Mono for code and metadata, self-hosted with Fontsource, with fallback fonts sized to match in `src/app/globals.css`. Weights 400, 500 and 600. Licenses live in `public/font-licenses/`.
 - **Sizes**: 12–24px for UI and headings, 16px for Lesson prose, and a fluid 28–44px display size for page titles.
 - **Colors**: warm off-white, dark text, subtle borders, and a muted green accent. Simulation colors mark success, failure, and activity. Shared values live in `src/styles/tokens.css`. Light theme only.
 - **Icons**: Lucide at stroke width 1, behind one `Icon` component so swapping to Nucleo later touches one file.
@@ -80,9 +80,10 @@ Made with the anatomy skill (`wheresryan22/anatomy`), only in the Analogy sectio
 
 Fixed up front so tickets running in parallel never edit the same file.
 
-- `src/app/`: routes, `/` and `/lessons/[slug]`
+- `src/root.tsx`, `src/routes.ts`: the HTML document and the route table
+- `src/app/`: route modules: the home page, the Lesson layout and Not found
 - `src/curriculum.ts`: the Parts and Lessons registry (all 18 Lessons registered once, in T05)
-- `src/content/lessons/<slug>.mdx`: one file per Lesson
+- `src/content/lessons/<slug>.mdx`: one file per Lesson, each its own route
 - `src/simulations/<slug>/`: one folder per Simulation (stubs created in T10)
 - `src/analogies/<slug>/`: optional analogy figure
 - `src/remark-lesson-outline.mjs`: builds each Lesson's outline and section heading ids at compile time

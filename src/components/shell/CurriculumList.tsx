@@ -1,12 +1,10 @@
-"use client";
-
-import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { Link, useLocation } from "react-router";
 import { lessons, parts } from "@/curriculum";
 import styles from "./shell.module.css";
 
 export function CurriculumList({ onNavigate }: { onNavigate: () => void }) {
-  const pathname = usePathname();
+  // Prerendering and static hosts can add a trailing slash to a Lesson's path.
+  const pathname = useLocation().pathname.replace(/\/$/, "");
 
   return (
     <>
@@ -21,7 +19,7 @@ export function CurriculumList({ onNavigate }: { onNavigate: () => void }) {
                 return (
                   <li key={lesson.slug}>
                     <Link
-                      href={href}
+                      to={href}
                       className={styles.lessonLink}
                       aria-current={pathname === href ? "page" : undefined}
                       onClick={onNavigate}
