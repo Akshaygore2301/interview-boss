@@ -122,21 +122,108 @@ export function useStepAnimation(
   }, [stepKey, durationSeconds]);
 }
 
+/**
+ * A stage camera: pass `svgRef` to IsoSimulationStage, then call `look` from
+ * the animation frame with a flat point and zoom, or `null` for the whole
+ * bench. The viewBox eases toward it and stays inside the drawing. The loop
+ * runs only while the view is still moving.
+ */
+export function useStageCamera(
+  width: number,
+  height: number,
+  reduceMotion: boolean,
+) {
+  const svgRef = React.useRef<SVGSVGElement>(null);
+  const target = React.useRef({ x: 0, y: 0, w: width, h: height });
+  const view = React.useRef({ x: 0, y: 0, w: width, h: height });
+  const raf = React.useRef(0);
+  const reduce = React.useRef(reduceMotion);
+  React.useEffect(() => {
+    reduce.current = reduceMotion;
+  });
+
+  React.useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  const look = React.useCallback(
+    (at: readonly [number, number] | null, zoom = 1) => {
+      const w = width / zoom;
+      const h = height / zoom;
+      const next = at
+        ? {
+            x: Math.min(width - w, Math.max(0, at[0] - w / 2)),
+            y: Math.min(height - h, Math.max(0, at[1] - h / 2)),
+            w,
+            h,
+          }
+        : { x: 0, y: 0, w: width, h: height };
+      const t = target.current;
+      if (
+        next.x === t.x &&
+        next.y === t.y &&
+        next.w === t.w &&
+        next.h === t.h
+      ) {
+        return;
+      }
+      target.current = next;
+      if (raf.current) return;
+
+      let last = performance.now();
+      const tick = (now: number) => {
+        const svg = svgRef.current;
+        if (!svg) {
+          raf.current = 0;
+          return;
+        }
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        const t = target.current;
+        const v = view.current;
+        const k = reduce.current ? 1 : 1 - Math.exp(-dt * 3.5);
+        v.x += (t.x - v.x) * k;
+        v.y += (t.y - v.y) * k;
+        v.w += (t.w - v.w) * k;
+        v.h += (t.h - v.h) * k;
+        const settled =
+          Math.abs(t.x - v.x) < 0.05 &&
+          Math.abs(t.y - v.y) < 0.05 &&
+          Math.abs(t.w - v.w) < 0.05 &&
+          Math.abs(t.h - v.h) < 0.05;
+        if (settled) Object.assign(v, t);
+        svg.setAttribute(
+          "viewBox",
+          `${v.x.toFixed(2)} ${v.y.toFixed(2)} ${v.w.toFixed(2)} ${v.h.toFixed(2)}`,
+        );
+        raf.current = settled ? 0 : requestAnimationFrame(tick);
+      };
+      raf.current = requestAnimationFrame(tick);
+    },
+    [width, height],
+  );
+
+  return { svgRef, look };
+}
+
 export function IsoSimulationStage({
   width = 900,
   height = 420,
   label,
+  svgRef,
   children,
 }: {
   width?: number;
   height?: number;
   label: string;
+  /** Pass a ref to drive the viewBox (camera pan and zoom); the svg then clips to it. */
+  svgRef?: React.Ref<SVGSVGElement>;
   children: React.ReactNode;
 }) {
   return (
     <div className="iso iso-sim-stage" data-theme="light">
       <svg
+        ref={svgRef}
         className="iso-svg"
+        style={svgRef ? { overflow: "hidden" } : undefined}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={label}

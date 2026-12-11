@@ -4,7 +4,10 @@ import styles from "./simulation.module.css";
 
 type Option<T> = { value: T; label: string };
 
-/** A small segmented control, for modes like "HTTP/1.1 or HTTP/2" or speed. */
+/**
+ * A small segmented control, for modes like "HTTP/1.1 or HTTP/2" or speed.
+ * Pass `value={null}` when no option applies to the current scenario.
+ */
 export function OptionGroup<T extends string | number>({
   label,
   value,
@@ -12,7 +15,7 @@ export function OptionGroup<T extends string | number>({
   onChange,
 }: {
   label: string;
-  value: T;
+  value: T | null;
   options: Option<T>[];
   onChange: (value: T) => void;
 }) {

@@ -34,7 +34,6 @@ export const BASE_PLAN: Plan = { x: 0, y: 0, w: 344, d: 156, r: 8 };
 export const BROWSER_PLAN: Plan = { x: 16, y: 26, w: 50, d: 50, r: 4 };
 export const SERVER_PLAN: Plan = { x: 278, y: 26, w: 50, d: 50, r: 4 };
 export const EAVES_PLAN: Plan = { x: 132, y: 103, w: 80, d: 42, r: 3.5 };
-export const FILE_PANEL_PLAN: Plan = { x: 16, y: 94, w: 74, d: 50, r: 3 };
 export const STATUS_PLAQUE_PLAN: Plan = { x: 86, y: 6, w: 172, d: 21, r: 2.5 };
 
 export const RAIL_Z = 1.4;
@@ -109,33 +108,6 @@ export const SERVER_TEXT = {
   sub: topMatrix([303, 52], 32, P),
 };
 
-const FILE_ROW_YS = [108.5, 118, 127.5, 137] as const;
-
-export interface FileRowArt {
-  lamp: SolidPaths;
-  nameMatrix: string;
-  checkMatrix: string;
-  rule: string;
-}
-
-export const FILE_PANEL_ART = {
-  slab: slabOf(FILE_PANEL_PLAN, 0, 3.2, P, 4, 0.5),
-  groove: planOutline(insetPlan(FILE_PANEL_PLAN, 2.2), 3.2, P, 4),
-  header: topMatrix([22, 100.5], 3.2, P),
-  rows: FILE_ROW_YS.map<FileRowArt>((rowY) => ({
-    lamp: slabOf(
-      { x: 21.5, y: rowY - 2.2, w: 4.4, d: 4.4, r: 1.1 },
-      3.2,
-      1.3,
-      P,
-      3,
-    ),
-    nameMatrix: topMatrix([29.5, rowY + 1.2], 3.2, P),
-    checkMatrix: topMatrix([82, rowY + 1.2], 3.2, P),
-    rule: lineOnTop([21.5, rowY + 4.3], [84, rowY + 4.3], 3.2, P),
-  })),
-};
-
 export const STATUS_PLAQUE_ART = {
   slab: slabOf(STATUS_PLAQUE_PLAN, 0, 1.6, P, 4, 0.3),
   groove: planOutline(insetPlan(STATUS_PLAQUE_PLAN, 1.8), 1.6, P, 3),
@@ -150,8 +122,9 @@ export const STATUS_PLAQUE_ART = {
       P,
     ),
   ] as Flat[],
-  connectionMatrix: topMatrix([172, 14.5], 1.6, P),
-  securityMatrix: topMatrix([172, 22.5], 1.6, P),
+  // Right of the Wi-Fi gantry, which hides the middle of the plaque.
+  connectionMatrix: topMatrix([214, 14.5], 1.6, P),
+  securityMatrix: topMatrix([214, 22.5], 1.6, P),
 };
 
 const TRACK_BED_PLAN: Plan = { x: 66, y: 34, w: 212, d: 34, r: 2 };
@@ -281,7 +254,12 @@ export const PUCK_ART: PuckArt = buildPuck(PUCK_ORIGIN, P, {
   r: 1.5,
 });
 
-export const PUCK_LABEL_AT: Flat = iso(
+const LABEL_AT = iso(
   [PUCK_ORIGIN[0], PUCK_ORIGIN[1], PUCK_ORIGIN[2] + PUCK_H + 6.5],
   P,
 );
+/** Rounded, so the server and the browser print the same x and y. */
+export const PUCK_LABEL_AT: Flat = [
+  Math.round(LABEL_AT[0] * 100) / 100,
+  Math.round(LABEL_AT[1] * 100) / 100,
+];

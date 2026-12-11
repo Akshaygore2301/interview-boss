@@ -121,13 +121,13 @@ HTTP/2 still runs on TCP, which orders bytes strictly. One lost packet pauses ev
 
 ### Watch it all together
 
-You open `example.com` on café Wi-Fi while an eavesdropper listens. Press Play to watch TCP, TLS, and a `GET` request. Use Step to go slower (some steps pair request and response). Under "HTTP version", pick 1.1 to fetch three files sequentially, or 2 to send all three on one connection.
+You open `example.com` on café Wi-Fi while an eavesdropper listens. Press Play to watch TCP, TLS, and a `GET` request. Use Step to go slower (some steps pair request and response). The count beside the chapters shows round trips so far. Under "HTTP version", pick 1.1 to fetch three files one after another. Pick 2 to send all three at once on one connection. Pick 3 to set up the connection and encryption in one QUIC handshake.
 
-Next, try "Break it". **Drop a packet** drops packet 2 at the café router and adds a "Send over" switch. TCP resends packet 2; UDP loses it. **Skip TLS** sends plain HTTP, letting the eavesdropper read `password=hunter2`.
+Next, try "Break it". **Drop a packet** drops packet 2 at the café router and adds a "Send over" switch. TCP resends packet 2 but holds packet 3 until it arrives. QUIC resends it and delivers packet 3 at once. UDP loses it for good. **Skip TLS** sends plain HTTP, letting the eavesdropper read `password=hunter2`.
 
 <Simulation />
 
-TCP acknowledgements recover packet 2, and strict ordering makes packet 3 wait. TLS alone hides your password.
+Compare the counts: HTTP/1.1 needs 6 round trips, HTTP/2 needs 4, and HTTP/3 needs 3. TCP makes packet 3 wait for packet 2; QUIC does not. TLS hides your password, but not the name of the site you visit.
 
 ## Think of it like this
 

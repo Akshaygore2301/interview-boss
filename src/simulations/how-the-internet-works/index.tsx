@@ -2,22 +2,28 @@
 
 import * as React from "react";
 import { useMemo, useRef, useState } from "react";
-import type { Point3 } from "@/components/analogy/iso/iso-kit";
+import { iso, type Point3 } from "@/components/analogy/iso/iso-kit";
 import type { ChassisArt, PuckArt } from "@/components/analogy/iso/parts";
 import { Dots, FaceText, Line, Solid } from "@/components/analogy/iso/react/draw";
-import { BreakItButton } from "@/components/simulation/controls";
+import { BreakItButton, OptionGroup } from "@/components/simulation/controls";
 import {
   easeInOut,
   IsoSimulationStage,
   moveGroupTo,
   samplePath3,
+  useStageCamera,
   useStepAnimation,
 } from "@/components/simulation/IsoSimulationStage";
 import { SimulationFrame } from "@/components/simulation/SimulationFrame";
-import type { Tone } from "@/components/simulation/useSimulation";
+import {
+  StoryPanel,
+  type StoryCard,
+  type StoryData,
+} from "@/components/simulation/StoryPanel";
 import {
   useSimulation,
   type Step,
+  type Tone,
 } from "@/components/simulation/useSimulation";
 import {
   ABOVE_LAPTOP,
@@ -43,6 +49,11 @@ import {
   LOW_2_RAIL,
   LOW_ENTRY,
   LOW_EXIT,
+  NS_ARTS,
+  NS_CENTER,
+  NS_IDS,
+  NS_LINKS,
+  NS_ROUTES,
   P,
   PUCK_ANSWER,
   PUCK_ORIGIN,
@@ -62,11 +73,24 @@ import {
   TOP_EXIT,
   WIDTH,
   type LinkId,
+  type NsId,
 } from "./geometry";
 
 const IP = "203.0.113.10";
+/** The laptop's address inside the home network. */
+const LAPTOP_IP = "192.168.1.5";
+/** The home's public address: what the internet sees past the home router. */
+const HOME_IP = "198.51.100.7";
+
+const CHAPTERS = ["Type", "Look up", "Request", "Respond", "Assemble"];
 
 const LINK_IDS: LinkId[] = [
+  "dns-a",
+  "dns-b",
+  "dns-c",
+  "ns-auth",
+  "ns-tld",
+  "ns-root",
   "laptop-home",
   "home-isp",
   "isp-dns",
@@ -105,10 +129,22 @@ const LOW_OUT: Point3[] = [LOW_ENTRY, LOW_1_RAIL, LOW_2_RAIL, LOW_EXIT];
 const TOP_BACK: Point3[] = [TOP_EXIT, TOP_2_RAIL, TOP_1_RAIL, TOP_ENTRY];
 const LOW_BACK: Point3[] = [LOW_EXIT, LOW_2_RAIL, LOW_1_RAIL, LOW_ENTRY];
 
-type Packet = { path: Point3[]; visible: boolean; tone?: Tone };
+type Packet = {
+  path: Point3[];
+  visible: boolean;
+  tone?: Tone;
+  /** The share of the step it moves in. It shows only inside this span. */
+  span?: [number, number];
+};
+
+type Note = { text: string; tone: Tone };
 
 type State = {
   query: Packet;
+  /** The resolver's own question to a name server, and that server's reply. */
+  ask: Packet;
+  reply: Packet;
+  replyLabel: string;
   answer: Packet;
   request: Packet;
   pieces: [Packet, Packet, Packet];
@@ -117,18 +153,69 @@ type State = {
   activeLinks: LinkId[];
   knowsAddress: boolean;
   dnsTone: Tone;
+  /** The name server being asked in this step, if any. */
+  asking?: NsId;
   serverTone: Tone;
   laptopTone: Tone;
-  laptopNote?: { text: string; tone: Tone };
+  laptopNote?: Note;
   serverNote?: string;
+  ispNote?: Note;
+  /** Where the stage camera looks. Leave out for the full bench. */
+  camera?: Camera;
+  story: StoryData;
 };
 
-type Scenario = "normal" | "cut" | "dns-down";
+type Camera = {
+  zoom: number;
+  /** Look at a fixed spot, or follow whatever is moving. */
+  at?: Point3;
+  follow?: "query" | "answer" | "request" | "pieces";
+};
+
+type Visit = "first" | "again";
+type Broken = "none" | "cut" | "dns-down";
 
 const hidden = (at: Point3): Packet => ({ path: [at], visible: false });
 
+/* Story cards under the stage */
+
+type BrowserCard = Extract<StoryCard, { kind: "browser" }>;
+
+const browser = (
+  card: Omit<BrowserCard, "kind" | "title" | "url"> & { url?: string },
+): StoryCard => ({ kind: "browser", title: "Browser", url: "example.com", ...card });
+
+const wire = (
+  title: string,
+  rows: [string, string][],
+  tone?: Tone,
+): StoryCard => ({ kind: "rows", title, rows, tone });
+
+const NOTHING_IN_FLIGHT: StoryCard = {
+  kind: "rows",
+  title: "On the wire",
+  rows: [],
+  empty: "Nothing in flight",
+};
+
+const arrived = (order: number[], sorted = false): StoryCard => ({
+  kind: "slots",
+  title: sorted ? "Put back in order" : "Arrived at the laptop",
+  slots: [0, 1, 2].map((i) => (order[i] ? `${order[i]} of 3` : "")),
+});
+
+const story = (
+  chapter: number,
+  browserCard: StoryCard,
+  inFlight: StoryCard = NOTHING_IN_FLIGHT,
+  slots: StoryCard = arrived([]),
+): StoryData => ({ chapter, cards: [browserCard, inFlight, slots] });
+
 const start: State = {
   query: hidden(ABOVE_LAPTOP),
+  ask: hidden(NS_ROUTES.auth[0]),
+  reply: hidden(NS_ROUTES.auth[0]),
+  replyLabel: "IP",
   answer: hidden(DNS_PORT),
   request: hidden(ABOVE_LAPTOP),
   pieces: [
@@ -142,105 +229,324 @@ const start: State = {
   dnsTone: "neutral",
   serverTone: "neutral",
   laptopTone: "neutral",
+  story: story(-1, browser({ url: "", status: "idle" })),
 };
 
-function buildSteps(scenario: Scenario): Step<State>[] {
-  const dnsDown = scenario === "dns-down";
-  const cut = scenario === "cut";
+const LAPTOP_CAM: Camera = { zoom: 2, at: ABOVE_LAPTOP };
+const SERVER_CAM: Camera = { zoom: 2, at: SERVER_TOP_CENTER };
+const DNS_CAM: Camera = { zoom: 1.7, at: NS_CENTER };
+
+const lift = ([x, y, z]: Point3, by: number): Point3 => [x, y, z + by];
+
+function buildSteps(visit: Visit, broken: Broken): Step<State>[] {
+  const again = visit === "again";
+  const dnsDown = broken === "dns-down";
+  const cut = broken === "cut";
   const routeOut = cut ? LOW_OUT : TOP_OUT;
   const routeOutLinks = cut ? LOW_ROUTE : TOP_ROUTE;
 
   const ready: State = { ...start, dnsTone: dnsDown ? "failure" : "neutral" };
 
-  const asking: State = {
+  const typed: State = {
     ...ready,
-    query: {
-      path: [...OUT_TO_ISP, DNS_PORT],
-      visible: true,
-      tone: dnsDown ? "failure" : "active",
-    },
-    activeLinks: [...TO_ISP, "isp-dns"],
-    dnsTone: dnsDown ? "failure" : "active",
+    camera: LAPTOP_CAM,
+    story: story(0, browser({ typing: true, status: "idle" })),
   };
 
   const steps: Step<State>[] = [
     {
-      caption: dnsDown
-        ? "The DNS server is down. Press Play to see what happens when you visit example.com anyway."
-        : cut
-          ? "A cable between two routers has been cut. Press Play to see whether your visit to example.com still works."
-          : "You type example.com into your browser and press Enter. Press Play to follow what happens next.",
+      caption: cut
+        ? "A cable between two routers has been cut. Press Play to see whether your visit to example.com still works."
+        : dnsDown
+          ? again
+            ? "The DNS resolver is down, but you visited example.com a minute ago. Press Play to see what happens."
+            : "The DNS resolver is down. Press Play to see what happens when you visit example.com anyway."
+          : again
+            ? "You visited example.com a minute ago. Press Play to see what a second visit skips."
+            : "Press Play to follow one visit to example.com, from the first keystroke to the page on screen.",
       state: ready,
     },
     {
-      caption: dnsDown
-        ? "Your laptop asks the DNS server for the IP address of example.com. But the DNS server is not answering."
-        : "Computers find each other by number, not by name. So your laptop first asks a DNS server: what is the IP address of example.com?",
-      state: asking,
-      duration: 1800,
-      tone: dnsDown ? "failure" : "active",
+      caption: again
+        ? "You type example.com into the browser again and press Enter."
+        : "You type example.com into the browser and press Enter. The browser only knows a name. It has no idea where that server is.",
+      state: typed,
+      duration: 1400,
+      tone: "active",
     },
   ];
 
-  if (dnsDown) {
-    const noAnswer: State = {
-      ...asking,
-      query: { path: [DNS_PORT], visible: false },
-      activeLinks: [],
-      laptopNote: { text: "Waiting for an answer…", tone: "neutral" },
+  // The address, however the laptop learned it.
+  let known: State;
+
+  if (again) {
+    known = {
+      ...ready,
+      camera: LAPTOP_CAM,
+      knowsAddress: true,
+      story: story(
+        1,
+        browser({ ip: IP, status: "loading", message: "Connecting…" }),
+        wire(
+          "Browser cache",
+          [
+            ["example.com", IP],
+            ["Saved", "1 minute ago"],
+            ["Kept for", "5 minutes (TTL)"],
+          ],
+          "success",
+        ),
+      ),
     };
-    steps.push(
-      {
-        caption:
-          "No answer comes back. Without an IP address, your laptop has nowhere to send its request.",
-        state: noAnswer,
-        duration: 600,
-        tone: "failure",
+    steps.push({
+      caption: dnsDown
+        ? "The resolver is down, but the browser saved example.com's address on the last visit. It skips DNS, so the outage does not matter yet."
+        : "The browser saved example.com's address on the last visit, so it skips DNS. The resolver saved it too, for everyone it serves, until the TTL runs out.",
+      state: known,
+      duration: 600,
+      tone: "success",
+    });
+  } else {
+    const asking: State = {
+      ...ready,
+      camera: { zoom: 1.4, follow: "query" },
+      query: {
+        path: [...OUT_TO_ISP, DNS_PORT],
+        visible: true,
+        tone: dnsDown ? "failure" : "active",
       },
-      {
-        caption: `The browser gives up and shows an error. The server at ${IP} was fine the whole time: only the name lookup failed.`,
-        state: {
-          ...noAnswer,
-          laptopTone: "failure",
-          laptopNote: { text: "This site can't be reached", tone: "failure" },
+      activeLinks: [...TO_ISP, "isp-dns"],
+      dnsTone: dnsDown ? "failure" : "active",
+      story: story(
+        1,
+        browser({ status: "loading", message: "Looking up…" }),
+        wire(
+          "DNS question",
+          [
+            ["From", `${HOME_IP} (home)`],
+            ["To", "DNS resolver"],
+            ["Asks", "IP of example.com?"],
+          ],
+          dnsDown ? "failure" : undefined,
+        ),
+      ),
+    };
+    steps.push({
+      caption: dnsDown
+        ? "The laptop asks your provider's DNS resolver for example.com's IP address. But the resolver is down, so nothing answers."
+        : `The laptop asks your provider's DNS resolver for example.com's IP address. Your home router sends it as ${HOME_IP}, your public address, and passes replies back to ${LAPTOP_IP}.`,
+      state: asking,
+      duration: 1800,
+      tone: dnsDown ? "failure" : "active",
+    });
+
+    if (dnsDown) {
+      const noAnswer: State = {
+        ...asking,
+        camera: LAPTOP_CAM,
+        query: { path: [DNS_PORT], visible: false },
+        activeLinks: [],
+        laptopNote: { text: "Waiting for an answer…", tone: "neutral" },
+        story: story(
+          1,
+          browser({ status: "loading", message: "Waiting for DNS…" }),
+          wire("DNS answer", [["Received", "nothing"]], "failure"),
+        ),
+      };
+      steps.push(
+        {
+          caption:
+            "No answer comes back. Without an IP address, the laptop has nowhere to send its request.",
+          state: noAnswer,
+          duration: 600,
+          tone: "failure",
         },
-        duration: 600,
-        tone: "failure",
+        {
+          caption: `The browser gives up and shows ERR_NAME_NOT_RESOLVED. The server at ${IP} was fine the whole time: only the name lookup failed.`,
+          state: {
+            ...noAnswer,
+            laptopTone: "failure",
+            laptopNote: { text: "This site can't be reached", tone: "failure" },
+            story: story(
+              1,
+              browser({
+                status: "error",
+                message: "This site can't be reached (ERR_NAME_NOT_RESOLVED)",
+              }),
+            ),
+          },
+          duration: 600,
+          tone: "failure",
+        },
+      );
+      return steps;
+    }
+
+    // The resolver walks the chain: root, then .com, then example.com's own
+    // DNS server. Each question goes out and its reply comes back in one step.
+    const chain: {
+      id: NsId;
+      title: string;
+      reply: string;
+      replyLabel: string;
+      caption: string;
+    }[] = [
+      {
+        id: "root",
+        title: "root server",
+        reply: "ask the .com servers",
+        replyLabel: "NEXT",
+        caption:
+          "The resolver has not saved this name yet, so it asks a root server. The root server replies: ask the .com servers.",
       },
-    );
-    return steps;
+      {
+        id: "tld",
+        title: ".com server",
+        reply: "ask example.com's DNS server",
+        replyLabel: "NEXT",
+        caption:
+          "The resolver asks a .com server. It replies: ask example.com's own DNS server.",
+      },
+      {
+        id: "auth",
+        title: "example.com DNS server",
+        reply: IP,
+        replyLabel: "IP",
+        caption: `The DNS server for example.com holds the answer: ${IP}. The resolver saves it for a set time, called the TTL.`,
+      },
+    ];
+    for (const hop of chain) {
+      const route = NS_ROUTES[hop.id];
+      const final = hop.id === "auth";
+      steps.push({
+        caption: hop.caption,
+        state: {
+          ...asking,
+          camera: DNS_CAM,
+          query: hidden(DNS_PORT),
+          ask: { path: route, visible: true, tone: "active", span: [0, 0.5] },
+          reply: {
+            path: [...route].reverse(),
+            visible: true,
+            tone: final ? "success" : "active",
+            span: [0.5, 1],
+          },
+          replyLabel: hop.replyLabel,
+          asking: hop.id,
+          activeLinks: NS_LINKS[hop.id],
+          story: story(
+            1,
+            browser({ status: "loading", message: "Looking up…" }),
+            wire(
+              `Resolver asks the ${hop.title}`,
+              [
+                ["Question", "IP of example.com?"],
+                ["Reply", hop.reply],
+                ...(final
+                  ? ([["Saved for", "5 minutes (TTL)"]] as [string, string][])
+                  : []),
+              ],
+              final ? "success" : undefined,
+            ),
+          ),
+        },
+        duration: 2000,
+        tone: final ? "success" : "active",
+      });
+    }
+
+    known = {
+      ...asking,
+      camera: { zoom: 1.4, follow: "answer" },
+      query: hidden(DNS_PORT),
+      answer: {
+        path: [DNS_PORT, ...BACK_FROM_ISP, ABOVE_LAPTOP],
+        visible: true,
+        tone: "success",
+      },
+      activeLinks: [...TO_ISP, "isp-dns"],
+      dnsTone: "neutral",
+      knowsAddress: true,
+      story: story(
+        1,
+        browser({ ip: IP, status: "loading", message: "Connecting…" }),
+        wire(
+          "DNS answer",
+          [
+            ["example.com", IP],
+            ["To", `${HOME_IP} (home)`],
+          ],
+          "success",
+        ),
+      ),
+    };
+    steps.push({
+      caption: `The resolver sends the answer back, and the browser saves it too. From now on the browser talks to ${IP}.`,
+      state: known,
+      duration: 1800,
+      tone: "success",
+    });
   }
 
-  const answered: State = {
-    ...asking,
-    query: { path: [DNS_PORT], visible: false },
-    answer: {
-      path: [DNS_PORT, ...BACK_FROM_ISP, ABOVE_LAPTOP],
-      visible: true,
-      tone: "success",
-    },
-    activeLinks: [...TO_ISP, "isp-dns"],
-    dnsTone: "neutral",
-    knowsAddress: true,
+  const requestRows: [string, string][] = [
+    ["From", `${HOME_IP} (home)`],
+    ["To", IP],
+    ["Asks", "GET /"],
+  ];
+
+  const toIsp: State = {
+    ...known,
+    camera: { zoom: 1.4, follow: "request" },
+    answer: hidden(ABOVE_LAPTOP),
+    request: { path: OUT_TO_ISP, visible: true, tone: "active" },
+    activeLinks: TO_ISP,
+    dnsTone: dnsDown ? "failure" : "neutral",
+    story: story(
+      2,
+      browser({ ip: IP, status: "loading", message: "Waiting for example.com…" }),
+      wire("HTTP request", requestRows),
+    ),
   };
 
-  const sent: State = {
-    ...answered,
-    answer: { path: [ABOVE_LAPTOP], visible: false },
+  const routed: State = {
+    ...toIsp,
     request: {
-      path: [...OUT_TO_ISP, ...routeOut, SERVER_HUB, SERVER_PORT],
+      path: [ISP_HUB, ...routeOut, SERVER_HUB, SERVER_PORT],
       visible: true,
       tone: "active",
     },
-    activeLinks: [...TO_ISP, ...routeOutLinks],
+    activeLinks: routeOutLinks,
+    ispNote: {
+      text: cut ? "Next hop: bottom" : "Next hop: top",
+      tone: "active",
+    },
+    story: story(
+      2,
+      toIsp.story.cards[0],
+      wire("ISP router's routing table", [
+        ["Packet to", IP],
+        ["Top path", cut ? "down" : "up"],
+        ["Next hop", cut ? "bottom router" : "top router"],
+      ]),
+    ),
   };
 
   const found: State = {
-    ...sent,
-    request: { path: [SERVER_PORT], visible: false },
+    ...routed,
+    camera: SERVER_CAM,
+    request: hidden(SERVER_PORT),
     activeLinks: [],
+    ispNote: undefined,
     serverTone: "active",
     serverNote: "Found the page",
+    story: story(
+      3,
+      toIsp.story.cards[0],
+      wire("On the server", [
+        ["Found", "the home page"],
+        ["Size", "4.2 KB"],
+      ]),
+    ),
   };
 
   const split: State = {
@@ -250,6 +556,15 @@ function buildSteps(scenario: Scenario): Step<State>[] {
       { path: [SERVER_TOP_CENTER, SERVER_SLOTS[1]], visible: true, tone: "active" },
       { path: [SERVER_TOP_CENTER, SERVER_SLOTS[2]], visible: true, tone: "active" },
     ],
+    story: story(
+      3,
+      toIsp.story.cards[0],
+      wire("Page cut into 3 packets", [
+        ["Each holds", "up to ~1,500 bytes"],
+        ["Numbered", "1, 2, 3"],
+        ["Goes to", `${HOME_IP} (home)`],
+      ]),
+    ),
   };
 
   // On the normal map pieces 1 and 3 take the top route and piece 2 the
@@ -263,6 +578,7 @@ function buildSteps(scenario: Scenario): Step<State>[] {
 
   const travelled: State = {
     ...split,
+    camera: { zoom: 1.3, follow: "pieces" },
     serverTone: "neutral",
     serverNote: undefined,
     pieces: cut
@@ -280,46 +596,94 @@ function buildSteps(scenario: Scenario): Step<State>[] {
     activeLinks: cut
       ? [...LOW_ROUTE, ...TO_ISP]
       : [...TOP_ROUTE, ...LOW_ROUTE, ...TO_ISP],
+    story: story(
+      3,
+      toIsp.story.cards[0],
+      wire(
+        "Packets in flight",
+        cut
+          ? [
+              ["All three", "bottom path"],
+              ["At home", `handed to ${LAPTOP_IP}`],
+            ]
+          : [
+              ["Packets 1, 3", "top path"],
+              ["Packet 2", "bottom path"],
+              ["At home", `handed to ${LAPTOP_IP}`],
+            ],
+      ),
+    ),
   };
 
-  const done: Packet[] = LAPTOP_SLOTS.map((slot) => ({
-    path: [slot],
-    visible: true,
-    tone: "success",
-  }));
-  const loaded: State = {
+  const arrival = cut ? [1, 2, 3] : [2, 1, 3];
+  const landedAt = travelled.pieces.map((p) => p.path[p.path.length - 1]);
+  const landed: State = {
     ...travelled,
-    pieces: [done[0], done[1], done[2]],
+    camera: LAPTOP_CAM,
+    pieces: landedAt.map((at) => ({
+      path: [at],
+      visible: true,
+      tone: "active",
+    })) as State["pieces"],
     pieceDelays: [0, 0, 0],
     activeLinks: [],
+    story: story(4, toIsp.story.cards[0], NOTHING_IN_FLIGHT, arrived(arrival)),
+  };
+
+  // Put back in order: each piece moves from where it landed to its own slot.
+  // Piece 2 lifts higher than piece 1 and is drawn after it, so the two pass
+  // over each other instead of through.
+  const LIFTS = [4, 15, 0];
+  const sorted = LAPTOP_SLOTS.map((slot, i) => {
+    const from = landedAt[i];
+    const path =
+      from === slot
+        ? [slot]
+        : [from, lift(from, LIFTS[i]), lift(slot, LIFTS[i]), slot];
+    return { path, visible: true, tone: "success" as Tone };
+  });
+  const loaded: State = {
+    ...landed,
+    pieces: [sorted[0], sorted[1], sorted[2]],
     laptopTone: "success",
     laptopNote: { text: "Page loaded", tone: "success" },
+    story: story(
+      4,
+      browser({
+        ip: IP,
+        secure: true,
+        status: "loaded",
+        message: "Example Domain is on screen",
+      }),
+      NOTHING_IN_FLIGHT,
+      arrived([1, 2, 3], true),
+    ),
   };
 
   steps.push(
     {
-      caption: `The DNS server replies with the address: ${IP}. Now your laptop knows where example.com lives.`,
-      state: answered,
-      duration: 1800,
-      tone: "success",
+      caption:
+        "The laptop first opens a connection with a quick TCP and TLS handshake (Lesson 2). Then it sends GET / to that IP.",
+      state: toIsp,
+      duration: 1600,
+      tone: "active",
     },
     {
       caption: cut
-        ? "Your request heads for the server. The usual top route is broken, so the routers send it along the bottom route instead."
-        : "Your laptop sends its request to that address. It hops from router to router, and each router only decides the next hop.",
-      state: sent,
+        ? "Routers tell each other about broken links, so this router's table already marks the top path as down. It picks the bottom router."
+        : "Your provider's router looks up the IP in its routing table and picks the next hop: the top router. Each router on the way does the same.",
+      state: routed,
       duration: 2400,
       tone: "active",
     },
     {
-      caption:
-        "The server receives your request and finds the page you asked for.",
+      caption: "The server receives GET / and finds the home page: 4.2 KB of HTML.",
       state: found,
       duration: 400,
     },
     {
       caption:
-        "The page is too big to send in one piece, so the server cuts it into numbered packets. Each one carries your laptop's address.",
+        "A packet holds about 1,500 bytes, so the server cuts the page into 3 numbered packets. Each one is addressed to your home's public IP.",
       state: split,
       duration: 500,
       tone: "active",
@@ -334,10 +698,18 @@ function buildSteps(scenario: Scenario): Step<State>[] {
     },
     {
       caption: cut
-        ? "Your laptop checks the numbers, finds every packet, and the page appears. The internet routed around the damage."
-        : "Your laptop puts the packets back in order using their numbers, and the page appears. All of this took a fraction of a second.",
+        ? "All three packets arrive at the laptop, in order 1, 2, 3."
+        : "The packets arrive in the order 2, 1, 3. The network does not promise order.",
+      state: landed,
+      duration: 300,
+      tone: "active",
+    },
+    {
+      caption: cut
+        ? "The laptop checks the numbers, finds every packet, and the browser draws the page. The internet routed around the damage."
+        : "The laptop puts the packets back in order using their numbers, and the browser draws the page. All of this took a fraction of a second.",
       state: loaded,
-      duration: 500,
+      duration: cut ? 500 : 900,
       tone: "success",
     },
   );
@@ -394,47 +766,54 @@ function PuckSprite({
   );
 }
 
+/** Where a packet with a span sits at step progress `raw`, or null when it is off stage. */
+function placeInSpan(packet: Packet, raw: number): Point3 | null {
+  const [s0, s1] = packet.span ?? [0, 1];
+  if (!packet.visible || raw < s0 || (raw > s1 && s1 < 1)) return null;
+  const local = Math.min(1, Math.max(0, (raw - s0) / (s1 - s0)));
+  return samplePath3(packet.path, easeInOut(local));
+}
+
 export default function HowTheInternetWorks() {
-  const [scenario, setScenario] = useState<Scenario>("normal");
-  const steps = useMemo(() => buildSteps(scenario), [scenario]);
+  const [visit, setVisit] = useState<Visit>("first");
+  const [broken, setBroken] = useState<Broken>("none");
+  const steps = useMemo(() => buildSteps(visit, broken), [visit, broken]);
+  const stories = useMemo(() => steps.map((s) => s.state.story), [steps]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
 
   const queryRef = useRef<SVGGElement>(null);
+  const askRef = useRef<SVGGElement>(null);
+  const replyRef = useRef<SVGGElement>(null);
   const answerRef = useRef<SVGGElement>(null);
   const requestRef = useRef<SVGGElement>(null);
   const piece0Ref = useRef<SVGGElement>(null);
   const piece1Ref = useRef<SVGGElement>(null);
   const piece2Ref = useRef<SVGGElement>(null);
-
+  const { svgRef, look } = useStageCamera(WIDTH, HEIGHT, sim.reduceMotion);
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
-  const stepKey = `${scenario}-${sim.index}`;
+  const stepKey = `${visit}-${broken}-${sim.index}`;
 
   useStepAnimation(stepKey, durationSeconds, (raw) => {
     const t = easeInOut(raw);
-    moveGroupTo(
-      queryRef.current,
-      PUCK_ORIGIN,
-      samplePath3(state.query.path, t),
-      P,
-      state.query.visible,
-    );
-    moveGroupTo(
-      answerRef.current,
-      PUCK_ORIGIN,
-      samplePath3(state.answer.path, t),
-      P,
-      state.answer.visible,
-    );
-    moveGroupTo(
-      requestRef.current,
-      PUCK_ORIGIN,
-      samplePath3(state.request.path, t),
-      P,
-      state.request.visible,
-    );
+    const cam = state.camera;
+    let camAt: Point3 | undefined = cam?.at;
+
+    const singles: [React.RefObject<SVGGElement | null>, Packet, Camera["follow"]][] = [
+      [queryRef, state.query, "query"],
+      [askRef, state.ask, undefined],
+      [replyRef, state.reply, undefined],
+      [answerRef, state.answer, "answer"],
+      [requestRef, state.request, "request"],
+    ];
+    for (const [ref, packet, name] of singles) {
+      const at = packet.span ? placeInSpan(packet, raw) : samplePath3(packet.path, t);
+      moveGroupTo(ref.current, PUCK_ORIGIN, at ?? packet.path[0], P, at !== null && packet.visible);
+      if (name && cam?.follow === name && at) camAt = at;
+    }
 
     const refs = [piece0Ref.current, piece1Ref.current, piece2Ref.current];
+    const sum: Point3 = [0, 0, 0];
     for (let i = 0; i < 3; i++) {
       const piece = state.pieces[i];
       const delay = state.pieceDelays[i];
@@ -444,88 +823,81 @@ export default function HowTheInternetWorks() {
           : delay < 1
             ? Math.min(1, Math.max(0, (raw - delay) / (1 - delay)))
             : 1;
-      moveGroupTo(
-        refs[i],
-        PUCK_ORIGIN,
-        samplePath3(piece.path, easeInOut(local)),
-        P,
-        piece.visible,
-      );
+      const at = samplePath3(piece.path, easeInOut(local));
+      sum[0] += at[0] / 3;
+      sum[1] += at[1] / 3;
+      sum[2] += at[2] / 3;
+      moveGroupTo(refs[i], PUCK_ORIGIN, at, P, piece.visible);
     }
+    if (cam?.follow === "pieces") camAt = sum;
+
+    look(cam && camAt ? iso(camAt, P) : null, cam?.zoom);
   });
 
-  const toggle = (next: Scenario) =>
-    setScenario((current) => (current === next ? "normal" : next));
+  const toggle = (next: Exclude<Broken, "none">) =>
+    setBroken((current) => (current === next ? "none" : next));
 
-  const cut = scenario === "cut";
-  const dnsDown = scenario === "dns-down";
+  const cut = broken === "cut";
+  const dnsDown = broken === "dns-down";
+  const active = (id: LinkId) => state.activeLinks.includes(id);
 
   const linkState = (id: LinkId) =>
-    cut && id === "top-top"
-      ? "broken"
-      : state.activeLinks.includes(id)
-        ? "active"
-        : "idle";
+    cut && id === "top-top" ? "broken" : active(id) ? "active" : "idle";
 
-  const homeTone: Tone =
-    state.activeLinks.includes("laptop-home") ||
-    state.activeLinks.includes("home-isp")
-      ? "active"
-      : "neutral";
-  const ispTone: Tone = state.activeLinks.some(
-    (id) =>
-      id === "home-isp" ||
-      id === "isp-dns" ||
-      id === "isp-top" ||
-      id === "isp-low",
-  )
-    ? "active"
-    : "neutral";
+  const toneIf = (on: boolean): Tone => (on ? "active" : "neutral");
+  const homeTone = toneIf(active("laptop-home") || active("home-isp"));
+  const ispTone = toneIf(
+    active("home-isp") ||
+      active("isp-dns") ||
+      active("isp-top") ||
+      active("isp-low"),
+  );
   const top1Tone: Tone = cut
     ? "failure"
-    : state.activeLinks.includes("isp-top") ||
-        state.activeLinks.includes("top-top")
-      ? "active"
-      : "neutral";
+    : toneIf(active("isp-top") || active("top-top"));
   const top2Tone: Tone = cut
     ? "failure"
-    : state.activeLinks.includes("top-top") ||
-        state.activeLinks.includes("top-server")
-      ? "active"
-      : "neutral";
-  const low1Tone: Tone =
-    state.activeLinks.includes("isp-low") ||
-    state.activeLinks.includes("low-low")
-      ? "active"
-      : "neutral";
-  const low2Tone: Tone =
-    state.activeLinks.includes("low-low") ||
-    state.activeLinks.includes("low-server")
-      ? "active"
-      : "neutral";
+    : toneIf(active("top-top") || active("top-server"));
+  const low1Tone = toneIf(active("isp-low") || active("low-low"));
+  const low2Tone = toneIf(active("low-low") || active("low-server"));
+  const resolverTone: Tone = state.asking ? "active" : state.dnsTone;
 
   return (
     <SimulationFrame
       sim={sim}
       title="Follow one visit to example.com"
+      options={
+        <OptionGroup
+          label="Visit"
+          value={visit}
+          options={[
+            { value: "first", label: "First" },
+            { value: "again", label: "Again" },
+          ]}
+          onChange={setVisit}
+        />
+      }
       breakIt={
         <>
-          <BreakItButton
-            active={scenario === "cut"}
-            onClick={() => toggle("cut")}
-          >
+          <BreakItButton active={cut} onClick={() => toggle("cut")}>
             Cut a cable
           </BreakItButton>
-          <BreakItButton
-            active={scenario === "dns-down"}
-            onClick={() => toggle("dns-down")}
-          >
+          <BreakItButton active={dnsDown} onClick={() => toggle("dns-down")}>
             DNS down
           </BreakItButton>
         </>
       }
+      panel={
+        <StoryPanel
+          chapters={CHAPTERS}
+          story={state.story}
+          all={stories}
+          runKey={stepKey}
+        />
+      }
     >
       <IsoSimulationStage
+        svgRef={svgRef}
         width={WIDTH}
         height={HEIGHT}
         label="Network Switching Bench isometric simulation showing how a browser request travels from your laptop through DNS and routers to example.com"
@@ -586,7 +958,26 @@ export default function HowTheInternetWorks() {
           <Solid key={i} paths={pad} tone="mid" crease="faint" />
         ))}
 
-        {/* 3. Back-left: Laptop 3-slot receiving bay */}
+        {/* 3. Back row: the DNS chain (root, .com, example.com's DNS server) */}
+        {NS_IDS.map((id) => {
+          const art = NS_ARTS[id];
+          return (
+            <g key={id}>
+              <ChassisUnit
+                art={art.chassis}
+                lampTone={state.asking === id ? "active" : "neutral"}
+              />
+              <FaceText transform={art.line1} size={4.2} tone="hi">
+                {art.name}
+              </FaceText>
+              <FaceText transform={art.line2} size={4} tone="mid">
+                DNS
+              </FaceText>
+            </g>
+          );
+        })}
+
+        {/* 4. Back-left: Laptop 3-slot receiving bay */}
         <g>
           <Solid paths={LAPTOP_ART.tray} tone="mid" crease="faint" />
           {LAPTOP_ART.traySlots.map((slot, i) => (
@@ -599,9 +990,9 @@ export default function HowTheInternetWorks() {
           ))}
         </g>
 
-        {/* 4. Back-center: Raised DNS lookup drum / server */}
+        {/* 5. Back-center: your provider's DNS resolver */}
         <g className={dnsDown ? "iso-sim-dim" : "iso-sim-live"}>
-          <ChassisUnit art={DNS_ART.chassis} lampTone={state.dnsTone}>
+          <ChassisUnit art={DNS_ART.chassis} lampTone={resolverTone}>
             <Solid paths={DNS_ART.drum} tone="hi" crease="lo" />
             <Line d={DNS_ART.drumKnurl} tone="faint" />
             <Line d={DNS_ART.drumBand} tone="lo" />
@@ -610,13 +1001,13 @@ export default function HowTheInternetWorks() {
           </ChassisUnit>
         </g>
         <FaceText transform={DNS_ART.label} size={6.5} tone="hi">
-          DNS SERVER
+          DNS RESOLVER
         </FaceText>
         <FaceText transform={DNS_ART.sublabel} size={5.2} tone="mid">
           NAMES -&gt; IP
         </FaceText>
 
-        {/* 5. Upper 2-hop router rail + physical bridge gate */}
+        {/* 6. Upper 2-hop router rail + physical bridge gate */}
         <g>
           <ChassisUnit art={RELAY_ARTS.top1.chassis} lampTone={top1Tone} />
           <FaceText transform={RELAY_ARTS.top1.label} size={5.8} tone="mid">
@@ -669,7 +1060,7 @@ export default function HowTheInternetWorks() {
                 <Solid paths={BRIDGE_ART.closedRight} tone="hi" crease="faint" />
                 <Line
                   d={BRIDGE_ART.closedRails}
-                  tone={state.activeLinks.includes("top-top") ? "blue" : "lo"}
+                  tone={active("top-top") ? "blue" : "lo"}
                 />
               </g>
             )}
@@ -682,7 +1073,7 @@ export default function HowTheInternetWorks() {
           </FaceText>
         </g>
 
-        {/* 6. Main trunk: Laptop console, Home router, ISP router */}
+        {/* 7. Main trunk: Laptop console, Home router, ISP router */}
         <g>
           <ChassisUnit art={LAPTOP_ART.chassis} lampTone={state.laptopTone}>
             <Line d={LAPTOP_ART.keyboard} tone="lo" />
@@ -707,7 +1098,7 @@ export default function HowTheInternetWorks() {
               className="iso-face-text iso-sim-text"
               data-tone="success"
               transform={LAPTOP_ART.ipNote}
-              fontSize={6}
+              fontSize={5.2}
             >
               {`example.com = ${IP}`}
             </text>
@@ -717,7 +1108,7 @@ export default function HowTheInternetWorks() {
               className="iso-face-text iso-sim-text"
               data-tone={state.laptopNote.tone}
               transform={LAPTOP_ART.statusNote}
-              fontSize={6.2}
+              fontSize={5.2}
             >
               {state.laptopNote.text}
             </text>
@@ -741,9 +1132,19 @@ export default function HowTheInternetWorks() {
           <FaceText transform={ISP_ART.sublabel} size={5.2} tone="mid">
             YOUR PROVIDER
           </FaceText>
+          {state.ispNote ? (
+            <text
+              className="iso-face-text iso-sim-text"
+              data-tone={state.ispNote.tone}
+              transform={ISP_ART.note}
+              fontSize={6}
+            >
+              {state.ispNote.text}
+            </text>
+          ) : null}
         </g>
 
-        {/* 7. Far-right: example.com server rack with 3 top receiving slots */}
+        {/* 8. Far-right: example.com server rack with 3 top receiving slots */}
         <g>
           <ChassisUnit art={SERVER_ART.chassis} lampTone={state.serverTone}>
             <Line d={SERVER_ART.rackSeams} tone="faint" />
@@ -774,7 +1175,7 @@ export default function HowTheInternetWorks() {
           ) : null}
         </g>
 
-        {/* 8. Lower 2-hop router rail */}
+        {/* 9. Lower 2-hop router rail */}
         <g>
           <ChassisUnit art={RELAY_ARTS.low1.chassis} lampTone={low1Tone} />
           <FaceText transform={RELAY_ARTS.low1.label} size={5.8} tone="mid">
@@ -787,13 +1188,27 @@ export default function HowTheInternetWorks() {
           </FaceText>
         </g>
 
-        {/* 9. Moving packet pucks (ref-driven, zero per-frame React re-renders) */}
+        {/* 10. Moving packet pucks (ref-driven, zero per-frame React re-renders) */}
         <PuckSprite
           puckRef={queryRef}
           art={PUCK_QUERY}
           textTransform={PUCK_QUERY.text}
           label="?"
           tone={state.query.tone}
+        />
+        <PuckSprite
+          puckRef={askRef}
+          art={PUCK_QUERY}
+          textTransform={PUCK_QUERY.text}
+          label="?"
+          tone={state.ask.tone}
+        />
+        <PuckSprite
+          puckRef={replyRef}
+          art={PUCK_ANSWER}
+          textTransform={PUCK_ANSWER.text}
+          label={state.replyLabel}
+          tone={state.reply.tone}
         />
         <PuckSprite
           puckRef={answerRef}

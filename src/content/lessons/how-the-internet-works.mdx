@@ -45,7 +45,7 @@ That system is **DNS** (Domain Name System): the internet's address book. When y
 2. The **`.com` servers**, which point to the server for `example.com`.
 3. The **authoritative server** for `example.com`, which holds the IP address.
 
-The resolver sends the IP address back to your browser. Both **cache** the answer, saving it for a set time. Your next visit uses the saved answer and skips the chain.
+The resolver sends the IP address back to your browser. Both **cache** the answer, saving it for a set time called the **TTL** (time to live). Your next visit uses the saved answer and skips the chain.
 
 ### Big messages travel in small pieces
 
@@ -68,11 +68,11 @@ Links get busy or break, so packets from one page can take different paths and a
 
 ### Watch it all together
 
-Watch one visit to `example.com`, from typing the name to loading the page. Press Play, or use Step to move at your own pace. Then try the "Break it" controls: cut a cable between two routers, or take the DNS server down.
+Watch one visit to `example.com`, from typing the name to loading the page. Press Play, or use Step to move at your own pace. Watch the resolver walk the chain, and the ISP router pick the next hop. Then set "Visit" to "Again" to see what the cache skips. Finally, try "Break it": cut a cable between two routers, or take the DNS resolver down.
 
 <Simulation />
 
-Notice two results. When you cut a cable, the page still loads because routers send packets on another path. When DNS goes down, nothing loads even when the server works: your laptop never learns the server's address.
+Notice three results. A second visit skips DNS, because the browser saved the address. When you cut a cable, the page still loads. The router's table marks the broken path, so it picks another next hop. When DNS goes down, a first visit fails even though the server works: your laptop never learns its address. A saved address keeps the page loading until its TTL runs out.
 
 ### Clients and servers
 

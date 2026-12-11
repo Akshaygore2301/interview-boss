@@ -110,6 +110,7 @@ export function useSimulation<S>(steps: Step<S>[]) {
   };
 
   return {
+    steps,
     step,
     state: step.state,
     index: current,

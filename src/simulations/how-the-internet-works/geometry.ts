@@ -24,6 +24,7 @@ import {
   buildChassis,
   buildConduitTrack,
   buildPuck,
+  type ChassisArt,
 } from "@/components/analogy/iso/parts";
 
 export const WIDTH = 900;
@@ -50,6 +51,23 @@ const ISP_PLAN: Plan = { x: -82, y: -14, w: 44, d: 32, r: 2 };
 const ISP_H = 18;
 
 const DNS_PLAN: Plan = { x: -48, y: -98, w: 48, d: 34, r: 2 };
+
+// The DNS chain behind the trunk: root, .com, and example.com's own DNS
+// server, joined to the resolver by one bus along NS_BUS_Y.
+export type NsId = "root" | "tld" | "auth";
+export const NS_IDS: NsId[] = ["root", "tld", "auth"];
+const NS_W = 34;
+const NS_D = 20;
+const NS_H = 9;
+const NS_Y = -108;
+const NS_PLANS: Record<NsId, Plan> = {
+  root: { x: -172, y: NS_Y, w: NS_W, d: NS_D, r: 2 },
+  tld: { x: -134, y: NS_Y, w: NS_W, d: NS_D, r: 2 },
+  auth: { x: -96, y: NS_Y, w: NS_W, d: NS_D, r: 2 },
+};
+const NS_FRONT = NS_Y + NS_D;
+const NS_BUS_Y = -76;
+const nsX = (id: NsId) => NS_PLANS[id].x + NS_W / 2;
 const DNS_BASE_H = 14;
 const DNS_CX = DNS_PLAN.x + DNS_PLAN.w / 2;
 const DNS_CY = DNS_PLAN.y + DNS_PLAN.d / 2;
@@ -94,6 +112,17 @@ export const ISP_RAIL: Point3 = [-60, 28, TRACK_Z];
 export const ISP_TURN: Point3 = [-24, 28, TRACK_Z];
 export const ISP_HUB: Point3 = [-24, 6, TRACK_Z];
 export const DNS_PORT: Point3 = [-24, -64, TRACK_Z];
+
+/** Where the resolver's own questions leave it, on its left side. */
+export const RESOLVER_WEST: Point3 = [-56, NS_BUS_Y, TRACK_Z];
+/** From the resolver along the bus to a stop in front of each name server. */
+export const NS_ROUTES: Record<NsId, Point3[]> = {
+  root: [RESOLVER_WEST, [nsX("root"), NS_BUS_Y, TRACK_Z], [nsX("root"), NS_FRONT + 7, TRACK_Z]],
+  tld: [RESOLVER_WEST, [nsX("tld"), NS_BUS_Y, TRACK_Z], [nsX("tld"), NS_FRONT + 7, TRACK_Z]],
+  auth: [RESOLVER_WEST, [nsX("auth"), NS_BUS_Y, TRACK_Z], [nsX("auth"), NS_FRONT + 7, TRACK_Z]],
+};
+/** Centre of the DNS chain, for the camera. */
+export const NS_CENTER: Point3 = [-104, -84, 0];
 
 export const TOP_ENTRY: Point3 = [4, -48, TRACK_Z];
 export const TOP_1_RAIL: Point3 = [39, -48, TRACK_Z];
@@ -144,7 +173,13 @@ export type LinkId =
   | "top-server"
   | "isp-low"
   | "low-low"
-  | "low-server";
+  | "low-server"
+  | "dns-a"
+  | "dns-b"
+  | "dns-c"
+  | "ns-auth"
+  | "ns-tld"
+  | "ns-root";
 
 export interface ConduitArt {
   railA: string;
@@ -222,6 +257,37 @@ export const CONDUIT_ART: Record<LinkId, ConduitArt> = {
     [178, 2],
     [196, 2],
   ]),
+  "dns-a": multiTrack([
+    [-48, NS_BUS_Y],
+    [nsX("auth"), NS_BUS_Y],
+  ]),
+  "dns-b": multiTrack([
+    [nsX("auth"), NS_BUS_Y],
+    [nsX("tld"), NS_BUS_Y],
+  ]),
+  "dns-c": multiTrack([
+    [nsX("tld"), NS_BUS_Y],
+    [nsX("root"), NS_BUS_Y],
+  ]),
+  "ns-auth": multiTrack([
+    [nsX("auth"), NS_BUS_Y],
+    [nsX("auth"), NS_FRONT],
+  ]),
+  "ns-tld": multiTrack([
+    [nsX("tld"), NS_BUS_Y],
+    [nsX("tld"), NS_FRONT],
+  ]),
+  "ns-root": multiTrack([
+    [nsX("root"), NS_BUS_Y],
+    [nsX("root"), NS_FRONT],
+  ]),
+};
+
+/** The links a question to each name server travels, from the resolver. */
+export const NS_LINKS: Record<NsId, LinkId[]> = {
+  auth: ["dns-a", "ns-auth"],
+  tld: ["dns-a", "dns-b", "ns-tld"],
+  root: ["dns-a", "dns-b", "dns-c", "ns-root"],
 };
 
 // Short spur connectors from each chassis into its main conduit rail
@@ -427,7 +493,7 @@ export const LAPTOP_ART = {
     ]),
   ]),
   label: topMatrix([LAPTOP_PLAN.x, LAPTOP_PLAN.y + LAPTOP_PLAN.d + 22], 0, P, "x"),
-  ipNote: topMatrix([-254, -76], 0, P, "x"),
+  ipNote: topMatrix([-254, 51], 0, P, "x"),
   statusNote: topMatrix([-254, 62], 0, P, "x"),
 };
 
@@ -451,6 +517,7 @@ export const ISP_ART = {
   chassis: buildChassis(ISP_PLAN, 0, ISP_H, P, { ventCount: 5 }),
   label: topMatrix([ISP_PLAN.x, ISP_PLAN.y + ISP_PLAN.d + 22], 0, P, "x"),
   sublabel: topMatrix([ISP_PLAN.x, ISP_PLAN.y + ISP_PLAN.d + 31], 0, P, "x"),
+  note: topMatrix([ISP_PLAN.x, ISP_PLAN.y + ISP_PLAN.d + 42], 0, P, "x"),
 };
 
 /* Station 4: Raised DNS Lookup Drum / Server */
@@ -465,9 +532,27 @@ export const DNS_ART = {
   drumBand: sideArc(DNS_CX, DNS_CY, 12, DNS_BASE_H + 8, P, 24),
   drumCap: cylinder(DNS_CX, DNS_CY, 7.5, DNS_BASE_H + 16, 2.5, P, 22, 0.3),
   drumRing: ring(DNS_CX, DNS_CY, 4, DNS_BASE_H + 18.5, P, 18),
-  label: topMatrix([DNS_PLAN.x - 66, DNS_PLAN.y + 14], 0, P, "x"),
-  sublabel: topMatrix([DNS_PLAN.x - 66, DNS_PLAN.y + 23], 0, P, "x"),
+  label: topMatrix([DNS_PLAN.x - 52, DNS_PLAN.y + 38], 0, P, "x"),
+  sublabel: topMatrix([DNS_PLAN.x - 52, DNS_PLAN.y + 47], 0, P, "x"),
 };
+
+/* Station 4b: the DNS chain (root, .com, example.com's DNS server) */
+
+export const NS_ARTS: Record<NsId, { chassis: ChassisArt; name: string; line1: string; line2: string }> = {
+  root: nsArt("root", "ROOT"),
+  tld: nsArt("tld", ".COM"),
+  auth: nsArt("auth", "EXAMPLE.COM"),
+};
+
+function nsArt(id: NsId, name: string) {
+  const plan = NS_PLANS[id];
+  return {
+    chassis: buildChassis(plan, 0, NS_H, P, { ventCount: 0 }),
+    name,
+    line1: topMatrix([plan.x + 3, plan.y + 7.5], NS_H, P, "x"),
+    line2: topMatrix([plan.x + 3, plan.y + 13.5], NS_H, P, "x"),
+  };
+}
 
 /* Station 5: 4 compact router relays (2 upper, 2 lower) */
 

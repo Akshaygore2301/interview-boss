@@ -15,15 +15,23 @@ type Props = {
   breakIt?: React.ReactNode;
   /** Other controls that change the scenario, built with OptionGroup. */
   options?: React.ReactNode;
+  /** The data behind the stage, usually a StoryPanel. Shown under the stage. */
+  panel?: React.ReactNode;
   /** The stage: usually one Stage with primitives inside. */
   children: React.ReactNode;
 };
 
+/**
+ * Scenario controls sit above the stage and playback below it. Everything
+ * between them keeps the height of its tallest step, so no control moves
+ * while a scenario plays.
+ */
 export function SimulationFrame({
   sim,
   title,
   breakIt,
   options,
+  panel,
   children,
 }: Props) {
   const { step, isPlaying, pause } = sim;
@@ -49,17 +57,46 @@ export function SimulationFrame({
           {title}
         </figcaption>
 
-        {options && <div className={styles.options}>{options}</div>}
+        {(options || breakIt) && (
+          <div className={styles.setup}>
+            {options}
+            {breakIt && (
+              <div className={styles.breakIt}>
+                <span className={styles.breakItLabel}>
+                  <Icon name="zap" size={14} />
+                  Break it
+                </span>
+                {breakIt}
+              </div>
+            )}
+          </div>
+        )}
 
         <div className={styles.stage}>{children}</div>
+
+        {panel}
 
         <div className={styles.caption} data-tone={tone}>
           <p className={styles.stepCount}>
             {sim.atStart ? "Ready" : `Step ${sim.index} of ${sim.total - 1}`}
           </p>
-          <p className={styles.captionText} aria-live="polite">
-            {step.caption}
-          </p>
+          <div className={styles.captionStack}>
+            <p className={styles.captionText} aria-live="polite">
+              {step.caption}
+            </p>
+            {sim.steps.map((s, i) =>
+              i === sim.index ? null : (
+                <p
+                  key={i}
+                  className={styles.captionText}
+                  data-ghost=""
+                  aria-hidden
+                >
+                  {s.caption}
+                </p>
+              ),
+            )}
+          </div>
         </div>
 
         <div className={styles.controls}>
@@ -112,16 +149,6 @@ export function SimulationFrame({
             onChange={sim.setSpeed}
           />
         </div>
-
-        {breakIt && (
-          <div className={styles.breakIt}>
-            <span className={styles.breakItLabel}>
-              <Icon name="zap" size={14} />
-              Break it
-            </span>
-            {breakIt}
-          </div>
-        )}
       </figure>
     </Wide>
   );

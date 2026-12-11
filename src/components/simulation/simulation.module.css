@@ -26,11 +26,14 @@
   font-weight: var(--weight-medium);
 }
 
-.options {
+/* Scenario controls, above the stage so nothing below can move them. */
+.setup {
   display: flex;
   flex-wrap: wrap;
-  gap: 16px;
-  padding: 12px 20px 0;
+  gap: 10px 24px;
+  align-items: center;
+  padding: 12px 20px;
+  border-bottom: var(--stroke) solid var(--color-border);
 }
 
 /* On narrow screens the stage scrolls sideways instead of shrinking its text. */
@@ -47,7 +50,6 @@
 }
 
 .caption {
-  min-height: 92px;
   padding: 14px 20px;
   border-top: var(--stroke) solid var(--color-border);
 }
@@ -89,6 +91,19 @@
   color: var(--color-strong);
   font-size: var(--text-14);
   line-height: 1.6;
+}
+
+/* Every caption of the scenario sits in one cell, so the box keeps the height of the longest. */
+.captionStack {
+  display: grid;
+}
+
+.captionStack > * {
+  grid-area: 1 / 1;
+}
+
+.captionText[data-ghost] {
+  visibility: hidden;
 }
 
 .controls {
@@ -191,9 +206,6 @@
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
-  padding: 12px 20px;
-  border-top: var(--stroke) solid var(--color-border);
-  background: var(--color-bg-selected);
 }
 
 .breakItLabel {
