@@ -7,7 +7,7 @@ import {
   Solid,
   Wire,
 } from "@/components/analogy/iso/react/draw";
-import type { Point3 } from "@/components/analogy/iso/iso-kit";
+import { iso, type Point3 } from "@/components/analogy/iso/iso-kit";
 import { BreakItButton } from "@/components/simulation/controls";
 import {
   IsoSimulationStage,
@@ -15,9 +15,10 @@ import {
   lerp,
   moveGroupTo,
   samplePath3,
+  useStageCamera,
   useStepAnimation,
 } from "@/components/simulation/IsoSimulationStage";
-import { SimulationFrame } from "@/components/simulation/SimulationFrame";
+import { SimulationFrame, type Focus } from "@/components/simulation/SimulationFrame";
 import {
   useSimulation,
   type Step,
@@ -36,11 +37,11 @@ import {
 import styles from "./stage.module.css";
 
 const FALLBACK = 4;
+const AUTO_ZOOM = 3;
 
 /** Step movement, in ms at 1x. */
 const SEND = 1000;
-const CHECK = 700;
-const SWEEP = 1800;
+const CHECK = 1100;
 const HANDOFF = 1400;
 const LAYERS = 1400;
 const RESPOND = 1600;
@@ -455,7 +456,7 @@ function normalStory(): Step<State>[] {
   add(
     {
       caption:
-        "Row 3 is GET /users/:id. The blank :id matches any value, so 42 fits. The first match wins, so the router stops looking.",
+        "Row 3 matches /users/42. The router takes 42 as the value of :id and stops at this first match.",
       duration: CHECK,
       tone: "success",
     },
@@ -509,23 +510,18 @@ function noRouteStory(): Step<State>[] {
   );
 
   add({ caption: ARRIVE, duration: SEND, tone: "active" }, arrive);
-  add(
-    {
-      caption:
-        "The router checks each row in turn. None of them fits, because no route's path starts with /orders.",
-      duration: SWEEP,
-      tone: "active",
-    },
-    (s) =>
-      check(
-        s,
-        [0, 1, 2, 3].map((row) => ({
-          row,
-          verdict: "no" as const,
-          note: "no match",
-        })),
-      ),
-  );
+  SCENARIOS["no-route"].routes.forEach(({ method, path }, row) => {
+    add(
+      {
+        caption: method === "GET"
+          ? `The router checks ${path}. The path /orders/7 does not match.`
+          : `The last route accepts ${method} ${path}. Both the method and the path differ from GET /orders/7.`,
+        duration: CHECK,
+        tone: "active",
+      },
+      (s) => check(s, [{ row, verdict: "no", note: "no match" }]),
+    );
+  });
   add(
     {
       caption:
@@ -585,7 +581,7 @@ function wrongOrderStory(): Step<State>[] {
   add(
     {
       caption:
-        "Row 2 is GET /users/:id. Its blank :id matches any value, even me, so the router stops here. Row 3, the route you wanted, is never checked.",
+        "Row 2 accepts me as the ID. The router stops before it checks the exact path /users/me.",
       duration: CHECK,
       tone: "failure",
     },
@@ -716,6 +712,129 @@ function BenchBase({ geo }: { geo: BenchGeometry }) {
   );
 }
 
+function routingFocus(state: State, scenario: Scenario): Focus {
+  const request = state.packets.request!.label;
+  const { handoff, response, routes } = scenario;
+  if (state.showResponse) {
+    return {
+      heading: response.status,
+      cells: [
+        ["Request", request],
+        ["Answered by", handoff?.handler ?? "Router"],
+        [
+          "Result",
+          !handoff
+            ? "No route"
+            : response.tone === "success"
+              ? "Ada · ID 42"
+              : "No user with ID me",
+        ],
+      ],
+    };
+  }
+  if (state.layersDim) {
+    return {
+      heading: "No route matched",
+      cells: [
+        ["Request", request],
+        ["Controller", "Skipped"],
+        ["Database", "Skipped"],
+      ],
+    };
+  }
+  if (state.showHandoff && handoff) {
+    if (state.activeLinks.includes("service-database")) {
+      const returning = state.activeLinks[0] === "service-database";
+      const result = state.packets.result!.label;
+      return returning
+        ? {
+            heading: "Return the lookup result",
+            cells: [
+              ["Database", result],
+              ["Service", result],
+              ["Controller", handoff.handler],
+            ],
+          }
+        : {
+            heading: "Find the requested user",
+            cells: [
+              ["Controller", handoff.handler],
+              ["Service", state.packets.call!.label],
+              ["Database", state.packets.query!.label],
+            ],
+          };
+    }
+    return {
+      heading: "Pass the captured value to the controller",
+      cells: [
+        ["Path", request.split(" ")[1]],
+        ["req.params.id", JSON.stringify(handoff.id)],
+        ["Controller", handoff.handler],
+      ],
+    };
+  }
+  if (!state.pointer.visible) {
+    return {
+      heading: "Which route will handle this request?",
+      cells: [
+        ["Request", request],
+        ["First route", routes[0].path],
+        ["Controller", "Waiting"],
+      ],
+    };
+  }
+  const row = state.pointer.rows[state.pointer.rows.length - 1];
+  const route = routes[row];
+  const mark = state.marks[row];
+  return {
+    heading:
+      mark.verdict === "wrong"
+        ? "First match wins · /users/me gets skipped"
+        : `Check route ${row + 1} of ${routes.length}`,
+    cells: [
+      ["Request", request],
+      ["Route", `${route.method} ${route.path}`],
+      ["Decision", mark.note ?? "No match"],
+    ],
+  };
+}
+
+function RouteDetails({
+  state,
+  scenario,
+}: {
+  state: State;
+  scenario: Scenario;
+}) {
+  const matched = state.marks.some(
+    (mark) => mark.verdict === "match" || mark.verdict === "wrong",
+  );
+  return (
+    <div className={styles.details}>
+      <strong>{state.packets.request!.label}</strong>
+      <ol>
+        {scenario.routes.map(({ method, path, handler }, i) => {
+          const mark = state.marks[i];
+          return (
+            <li key={path} data-verdict={mark.verdict}>
+              <code>
+                {method} {path}
+              </code>
+              <span>{handler}</span>
+              <span>{mark.note ?? (matched ? "Not checked" : "Waiting")}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {state.showResponse && (
+        <code>
+          {scenario.response.status} {scenario.response.body}
+        </code>
+      )}
+    </div>
+  );
+}
+
 export default function RoutingAndControllers() {
   const [scenarioId, setScenarioId] = useState<ScenarioId>("normal");
   const steps = useMemo(() => buildSteps(scenarioId), [scenarioId]);
@@ -735,10 +854,44 @@ export default function RoutingAndControllers() {
   const responseRef = useRef<SVGGElement | null>(null);
 
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
+  const { cameraRef, look } = useStageCamera(
+    STAGE_W,
+    STAGE_H,
+    durationSeconds === 0,
+    8,
+  );
   const stepKey = `${scenarioId}:${sim.index}`;
 
   useStepAnimation(stepKey, durationSeconds, (progress) => {
     const P = geo.projection;
+    const scannerZ = sampleScannerZ(
+      state.pointer.rows,
+      state.pointer.times,
+      progress,
+    );
+    const checking = state.activeLinks.includes("router-table");
+    const handingOff = state.showHandoff && !state.showResponse &&
+      state.activeLinks.includes("router-controller");
+    const arriving = !state.showResponse && state.activeLinks.includes("client-router");
+
+    // Give the reader time to see the request before following it.
+    if (sim.atStart) {
+      look(null);
+    } else if (arriving && progress < 0.35) {
+      look(iso(WAYPOINTS.clientDock, P), AUTO_ZOOM);
+    } else if (checking) {
+      const [x, y] = iso([SCANNER_ORIGIN[0], SCANNER_ORIGIN[1], scannerZ], P);
+      const matched = state.marks.some(mark =>
+        mark.verdict === "match" || mark.verdict === "wrong"
+      );
+      // Read down the path column, then across to the selected handler.
+      const across = matched ? easeInOut(Math.max(0, (progress - 0.45) / 0.55)) : 0;
+      look([x + lerp(85, 220, across), y + lerp(17, 45, across)], AUTO_ZOOM);
+    } else if (handingOff && progress > 0.55) {
+      look(iso([363, 21, 73], P), AUTO_ZOOM);
+    } else if (state.showResponse && progress > 0.82) {
+      look([118, 48], AUTO_ZOOM);
+    }
 
     // 1. Update 3D pucks along the assembly rail.
     for (const id of PUCK_ORDER) {
@@ -775,14 +928,17 @@ export default function RoutingAndControllers() {
           : 1;
       const pos = samplePath3(p.path, local);
       moveGroupTo(el, geo.puckOrigin, pos, P, true, 1);
+      const following = (arriving && progress >= 0.35) ||
+        (handingOff && progress <= 0.55) ||
+        (state.showResponse && id === "response" && progress <= 0.82) ||
+        (!state.showResponse && !handingOff && id !== "request");
+      if (following && !checking) {
+        const [x, y] = iso(pos, P);
+        look([x, y - 24], AUTO_ZOOM);
+      }
     }
 
     // 2. Update 3D route-scanner indicator on the Route Table Board.
-    const scannerZ = sampleScannerZ(
-      state.pointer.rows,
-      state.pointer.times,
-      progress,
-    );
     moveGroupTo(
       scannerRef.current,
       SCANNER_ORIGIN,
@@ -827,7 +983,7 @@ export default function RoutingAndControllers() {
       if (refs.textGroup) {
         refs.textGroup.setAttribute(
           "opacity",
-          verdict === "no" ? String(DIM_TEXT) : "1",
+          verdict === "no" && state.pointer.rows.at(-1) !== i ? String(DIM_TEXT) : "1",
         );
       }
       if (refs.noteText) {
@@ -879,6 +1035,10 @@ export default function RoutingAndControllers() {
   return (
     <SimulationFrame
       sim={sim}
+      focus={(i) => routingFocus(steps[i].state, scenario)}
+      chapter={state.showResponse ? "Response" : state.showHandoff ? "Controller" : "Routing"}
+      panel={<RouteDetails state={state} scenario={scenario} />}
+      detailsLabel="Route table and response"
       title="Follow one request through the server"
       breakIt={
         <>
@@ -898,6 +1058,7 @@ export default function RoutingAndControllers() {
       }
     >
       <IsoSimulationStage
+        cameraRef={cameraRef}
         width={STAGE_W}
         height={STAGE_H}
         label="Request Dispatch Console: isometric engineering bench tracing an HTTP request across the Shopping App Terminal, Router Console with Route Table Board, Controller Press, Service Gear-Box, and Database Vault"

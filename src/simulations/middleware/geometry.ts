@@ -67,8 +67,6 @@ export interface BayGeometry {
   labelTransform: string;
   sublabelTransform: string;
   bayNumTransform: string;
-  detailPos: Flat;
-  outcomePos: Flat;
 }
 
 export interface ErrorDeskGeometry {
@@ -90,7 +88,6 @@ export interface LogPlateGeometry {
   plate: SolidPaths;
   screen: string;
   titleTransform: string;
-  textPos: Flat;
 }
 
 export interface BenchGeometry {
@@ -101,7 +98,6 @@ export interface BenchGeometry {
   clientPad: SolidPaths;
   clientTitleTransform: string;
   clientSubTransform: string;
-  clientNotePos: Flat;
   clientLaunchRail: string;
   clientIntakeRail: string;
   conveyorBed: SolidPaths;
@@ -271,8 +267,6 @@ export function buildBenchGeometry(): BenchGeometry {
       labelTransform: topMatrix([cx - 12, 34], bridgeTop + 0.1, P, "x"),
       sublabelTransform: topMatrix([cx - 12, 41.5], bridgeTop + 0.1, P, "x"),
       bayNumTransform: topMatrix([cx - 14, 62], 0.1, P, "x"),
-      detailPos: iso([cx, 66, 0.2], P),
-      outcomePos: iso([cx, 73, 0.2], P),
     };
   });
 
@@ -343,7 +337,6 @@ export function buildBenchGeometry(): BenchGeometry {
       ),
     ]),
     titleTransform: topMatrix([logScreenPlan.x + 3, logScreenPlan.y + 5.2], 2.3, P, "x"),
-    textPos: iso([logScreenPlan.x + 4, logScreenPlan.y + 13.5, 2.3], P),
   };
 
   // Movable pucks built at origin [0, 0, 0] so moveGroupTo translates cleanly
@@ -358,7 +351,6 @@ export function buildBenchGeometry(): BenchGeometry {
     clientPad: slabOf(clientPadPlan, 0, 2, P, 4, 0.4),
     clientTitleTransform: topMatrix([19, 36], 25.1, P, "x"),
     clientSubTransform: topMatrix([19, 44], 25.1, P, "x"),
-    clientNotePos: iso([36, 70, 0.2], P),
     clientLaunchRail,
     clientIntakeRail,
     conveyorBed,

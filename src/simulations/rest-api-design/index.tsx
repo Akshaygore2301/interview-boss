@@ -1,3 +1,4 @@
+import { iso } from "@/components/analogy/iso/iso-kit";
 import { useMemo, useRef, useState } from "react";
 import {
   Dots,
@@ -11,9 +12,13 @@ import {
   easeInOut,
   moveGroupTo,
   samplePath3,
+  useStageCamera,
   useStepAnimation,
 } from "@/components/simulation/IsoSimulationStage";
-import { SimulationFrame } from "@/components/simulation/SimulationFrame";
+import {
+  SimulationFrame,
+  type Focus,
+} from "@/components/simulation/SimulationFrame";
 import {
   useSimulation,
   type Step,
@@ -36,13 +41,7 @@ const TITLES: Record<BookId, string> = {
   44: "Beowulf",
 };
 
-// Request readout sits upper-left; response readout sits lower-left.
-const READOUT_X = 18;
-const REQUEST_Y = 24;
-const RESPONSE_Y = 278;
-const LINE_HEIGHT = 17;
-// One character of the 12px monospace font, to indent JSON.
-const CHAR = 7.2;
+const AUTO_ZOOM = 3;
 
 type Method = "GET" | "POST" | "PUT" | "DELETE";
 type Path = "/books" | "/books/42";
@@ -53,12 +52,7 @@ const METHODS: Method[] = ["GET", "POST", "PUT", "DELETE"];
 const PATHS: Path[] = ["/books", "/books/42"];
 
 type BookStatus =
-  | "absent"
-  | "stored"
-  | "read"
-  | "added"
-  | "changed"
-  | "deleted";
+  "absent" | "stored" | "read" | "added" | "changed" | "deleted";
 type Book = { status: BookStatus; copies: number };
 type Books = Record<BookId, Book>;
 
@@ -454,7 +448,7 @@ function buildGetDelete(): Step<State>[] {
     },
     {
       caption:
-        "A search engine crawler finds a page full of these links and follows every one. Following a link sends a GET, and GET should only read.",
+        "A search engine follows each link with GET. It expects to read a page without changing any books.",
       state: first,
       duration: 1400,
       tone: "active",
@@ -482,7 +476,7 @@ function buildGetDelete(): Step<State>[] {
     },
     {
       caption:
-        "Books 42 and 43 are deleted too, and nobody clicked a thing. The crawler did nothing wrong: GET should only read, so deleting needs DELETE.",
+        "The server deletes books 42 and 43 too. Use DELETE for removal so a crawler cannot erase the catalogue with GET.",
       state: gone,
       duration: 500,
       tone: "failure",
@@ -677,40 +671,113 @@ function CatalogDrawer({
   );
 }
 
-function ReadoutPlate({
-  y,
-  heading,
-  lines,
-  groupRef,
-  initialOpacity,
-}: {
-  y: number;
-  heading: string;
-  lines: ReadoutLine[];
-  groupRef?: React.RefObject<SVGGElement | null>;
-  initialOpacity?: number;
-}) {
+function catalogueFocus(state: State, scenario: Scenario): Focus {
+  const request = `${state.activeMethod} ${state.activePath}`;
+  if (scenario === "get-delete") {
+    const deleted = (id: BookId) => state.books[id].status === "deleted";
+    return {
+      heading: BOOK_IDS.some(deleted)
+        ? "A read request changed the catalogue"
+        : "What happens when a crawler follows these links?",
+      cells: BOOK_IDS.filter((id) => SHELF[id].status !== "absent").map(
+        (id) => {
+          return [TITLES[id], deleted(id) ? "Deleted" : "On shelf"];
+        },
+      ),
+      parallel: true,
+    };
+  }
+  if (scenario === "rename") {
+    return {
+      heading:
+        state.clientTone === "failure"
+          ? "200 OK, but the app cannot find the title"
+          : "Can the old app read the new response?",
+      cells: [
+        ["App expects", "title"],
+        ["Server sends", state.showResponse ? "name" : "Waiting"],
+        ["Screen", state.clientTone === "failure" ? "Blank title" : "Waiting"],
+      ],
+    };
+  }
+
+  const count = (books: Books) =>
+    BOOK_IDS.filter((id) => !["absent", "deleted"].includes(books[id].status))
+      .length;
+  const describe = (books: Books) => {
+    if (state.activePath === "/books") return `${count(books)} books`;
+    const book = books[42];
+    return book.status === "deleted" ? "Removed" : `${book.copies} copies`;
+  };
+  const rejected = state.statusCode === "405";
+  const before = describe(SHELF);
+  const after = describe(state.books);
+  return {
+    heading: rejected ? `${request} · Method not allowed` : request,
+    cells: [
+      [
+        state.activePath === "/books" ? "Catalogue before" : "Dracula before",
+        before,
+      ],
+      [
+        "Server",
+        state.serverNote?.text ??
+          (state.wireActive ? "Receiving request" : "Waiting"),
+      ],
+      [
+        "After",
+        state.serverNote
+          ? after === before
+            ? `${after} · Unchanged`
+            : after
+          : "Pending",
+      ],
+    ],
+  };
+}
+
+function ExchangeDetails({ state }: { state: State }) {
   return (
-    <g ref={groupRef} opacity={initialOpacity}>
-      <text x={READOUT_X} y={y} className={styles.heading}>
-        {heading}
-      </text>
-      {lines.map((line, i) => {
-        if (line.visible === false) return null;
-        return (
-          <text
-            key={i}
-            x={READOUT_X + (line.indent ?? 0) * CHAR}
-            y={y + 18 + i * LINE_HEIGHT}
-            className={styles.code}
-            data-look={line.look}
-            data-prose={line.prose ? "" : undefined}
-          >
+    <div className={styles.details}>
+      <strong>{state.requestHeading}</strong>
+      <pre>
+        {state.request.map((line, i) => (
+          <span key={i} data-look={line.look}>
             {line.text}
-          </text>
-        );
-      })}
-    </g>
+            {"\n"}
+          </span>
+        ))}
+      </pre>
+      {state.showResponse && (
+        <>
+          <strong>Response · {state.statusCode}</strong>
+          <pre>
+            {state.response
+              .filter((line) => line.visible !== false)
+              .map((line, i) => (
+                <span key={i} data-look={line.look} data-prose={line.prose}>
+                  {" ".repeat(line.indent ?? 0) + line.text}
+                  {"\n"}
+                </span>
+              ))}
+          </pre>
+        </>
+      )}
+      <strong>Catalogue</strong>
+      {BOOK_IDS.filter((id) => state.books[id].status !== "absent").map(
+        (id) => {
+          const { copies, status } = state.books[id];
+          return (
+            <div key={id}>
+              {id} · {TITLES[id]} ·{" "}
+              {status === "deleted"
+                ? "Deleted"
+                : `${copies} ${copies === 1 ? "copy" : "copies"}`}
+            </div>
+          );
+        },
+      )}
+    </div>
   );
 }
 
@@ -736,17 +803,32 @@ export default function RestApiDesign() {
   const reqBRef = useRef<SVGGElement>(null);
   const resRef = useRef<SVGGElement>(null);
   const stampHeadRef = useRef<SVGGElement>(null);
-  const responseRef = useRef<SVGGElement>(null);
+  const responseRef = useRef<HTMLSpanElement>(null);
 
-  const durationSeconds =
-    typeof move.duration === "number" ? move.duration : 0;
+  const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
+  const { cameraRef, look } = useStageCamera(
+    VIEW_W,
+    VIEW_H,
+    durationSeconds === 0,
+    8,
+  );
   const stepKey = `${scenario}:${method}:${path}:${sim.index}`;
 
   const reqAPacket = state.packets.find((p) => p.slot === "reqA");
   const reqBPacket = state.packets.find((p) => p.slot === "reqB");
   const resPacket = state.packets.find((p) => p.slot === "res");
 
+  const reply = resPacket?.label ??
+    (state.showResponse || state.shelfNote ? state.statusCode : undefined);
+
   useStepAnimation(stepKey, durationSeconds, (raw) => {
+    if (sim.atStart) {
+      look(null);
+    } else if (state.showResponse && raw >= 0.85) {
+      look(iso([54, 62, 32], rig.P), AUTO_ZOOM);
+    } else if (!state.wireActive) {
+      look(rig.cabinet.drawerCenter, AUTO_ZOOM);
+    }
     let stampDip = 0;
 
     const animateSlot = (
@@ -773,6 +855,10 @@ export default function RestApiDesign() {
         eased,
       );
       moveGroupTo(el, [...origin], pt, rig.P, true, 1);
+      if (isRequest || raw < 0.85) {
+        const [x, y] = iso(pt, rig.P);
+        look([x, y - 28], AUTO_ZOOM);
+      }
 
       if (isRequest && eased >= 0.36 && eased <= 0.64) {
         const phase = (eased - 0.36) / 0.28;
@@ -810,13 +896,13 @@ export default function RestApiDesign() {
     }
 
     if (responseRef.current) {
-      if (!state.showResponse) {
-        responseRef.current.setAttribute("opacity", "0");
+      if (!reply) {
+        responseRef.current.style.opacity = "0";
       } else if (state.responseAt > 0 && durationSeconds > 0) {
         const reveal = raw >= 0.85 ? (raw - 0.85) / 0.15 : 0;
-        responseRef.current.setAttribute("opacity", String(reveal));
+        responseRef.current.style.opacity = String(reveal);
       } else {
-        responseRef.current.setAttribute("opacity", "1");
+        responseRef.current.style.opacity = "1";
       }
     }
   });
@@ -845,14 +931,31 @@ export default function RestApiDesign() {
         : "neutral";
 
   const clientBroken = state.clientTone === "failure";
+  const activity =
+    state.shelfNote ??
+    (clientBroken
+      ? "Missing title"
+      : reply
+        ? state.statusCode === "405"
+          ? "Request refused"
+          : "Reply to app"
+        : state.wireActive
+          ? "Sending request"
+          : (state.serverNote?.text ?? "Library API"));
   const initialResponseOpacity =
-    state.showResponse && (state.responseAt === 0 || durationSeconds === 0)
+    reply &&
+    (state.responseAt === 0 || durationSeconds === 0)
       ? 1
       : 0;
 
   return (
     <SimulationFrame
       sim={sim}
+      focus={(i) => catalogueFocus(steps[i].state, scenario)}
+      chapter={reply ? "Response" : !state.wireActive ? "Catalogue" : "Request"}
+      meter={reply}
+      detailsLabel="Request, response and catalogue"
+      panel={<ExchangeDetails state={state} />}
       title="Send a request to a library API"
       options={
         <>
@@ -897,261 +1000,259 @@ export default function RestApiDesign() {
         </>
       }
     >
-      <IsoSimulationStage
-        width={VIEW_W}
-        height={VIEW_H}
-        label="Isometric Library API Counter Rig showing client terminal console, twin-rail request and response conduit tracks with a method stamp arch, and a library card-catalog server cabinet with book drawers and status semaphore tower."
-      >
-        {/* 1. Bench plinth base */}
-        <path className="iso-halo" d={rig.bench.halo} />
-        {rig.bench.feet.map((foot, idx) => (
-          <g key={idx}>
-            <Solid paths={foot[0]} tone="lo" crease="none" />
-            <Solid paths={foot[1]} tone="mid" crease="none" />
+      <div className={styles.diagram}>
+        <div className={styles.exchange}>
+          <div>
+            <span>App request</span>
+            <code>
+              {scenario === "get-delete"
+                ? reqBPacket || state.shelfNote
+                  ? "GET · 2 links"
+                  : "GET · delete link"
+                : state.request[0].text}
+            </code>
+          </div>
+          <div>
+            <span>API response</span>
+            <code>
+              {!reply && "Waiting"}
+              <span
+                ref={responseRef}
+                style={{ opacity: initialResponseOpacity }}
+                data-tone={state.semaphoreTone}
+              >
+                {state.statusCode === "405" ? "405" : reply}
+              </span>
+            </code>
+          </div>
+        </div>
+        <IsoSimulationStage
+          cameraRef={cameraRef}
+          width={VIEW_W}
+          height={VIEW_H}
+          label="The library app sends a request through the method gate. The catalogue returns the response on the lower track."
+        >
+          {/* 1. Bench plinth base */}
+          <path className="iso-halo" d={rig.bench.halo} />
+          {rig.bench.feet.map((foot, idx) => (
+            <g key={idx}>
+              <Solid paths={foot[0]} tone="lo" crease="none" />
+              <Solid paths={foot[1]} tone="mid" crease="none" />
+            </g>
+          ))}
+          <Solid paths={rig.bench.slab} tone="hi" crease="faint" />
+          <Line d={rig.bench.groove} tone="faint" />
+          <Line d={rig.bench.screwRings} tone="faint" />
+          <Dots points={rig.bench.screws} size={0.8} tone="mid" />
+          <Solid paths={rig.bench.label} tone="mid" crease="none" />
+          <Line d={rig.bench.labelLine} tone="faint" />
+          <Line d={rig.bench.labelRule} tone="lo" />
+          <Dots points={rig.bench.labelScrews} size={0.6} tone="mid" />
+
+          {/* 2. Twin-rail conduit beds & tracks */}
+          <Solid paths={rig.tracks.reqBed} tone="lo" crease="none" />
+          <Solid paths={rig.tracks.resBed} tone="lo" crease="none" />
+          <Line d={rig.tracks.reqTrack.ties} tone="faint" />
+          <Line
+            d={rig.tracks.reqTrack.railA}
+            tone={reqTrackTone}
+            flow={reqTrackTone !== "lo"}
+          />
+          <Line
+            d={rig.tracks.reqTrack.railB}
+            tone={reqTrackTone}
+            flow={reqTrackTone !== "lo"}
+          />
+          <Line d={rig.tracks.resTrack.ties} tone="faint" />
+          <Line
+            d={rig.tracks.resTrack.railA}
+            tone={resTrackTone}
+            flow={resTrackTone !== "lo"}
+          />
+          <Line
+            d={rig.tracks.resTrack.railB}
+            tone={resTrackTone}
+            flow={resTrackTone !== "lo"}
+          />
+
+          {/* 3. Left station: Client terminal console */}
+          <Solid paths={rig.client.base} tone="hi" crease="faint" />
+          <Solid paths={rig.client.portReq} tone="mid" crease="none" />
+          <Solid paths={rig.client.portRes} tone="mid" crease="none" />
+          <Solid paths={rig.client.chassis.body} tone="hi" crease="faint" />
+          <Line d={rig.client.chassis.seam} tone="faint" />
+          <Solid paths={rig.client.chassis.cap} tone="hi" crease="faint" />
+          <Line d={rig.client.chassis.groove} tone="faint" />
+          <Line d={rig.client.chassis.vents} tone="lo" />
+          <Dots points={rig.client.chassis.screws} size={0.6} tone="mid" />
+          <Line d={rig.client.screenBezel} tone="mid" />
+          <g className="iso-sim-puck" data-tone={state.clientTone}>
+            <Solid
+              paths={rig.client.screenPlate}
+              tone={clientBroken ? "hi" : "mid"}
+              crease="none"
+              lit={clientBroken}
+            />
           </g>
-        ))}
-        <Solid paths={rig.bench.slab} tone="hi" crease="faint" />
-        <Line d={rig.bench.groove} tone="faint" />
-        <Line d={rig.bench.screwRings} tone="faint" />
-        <Dots points={rig.bench.screws} size={0.8} tone="mid" />
-        <Solid paths={rig.bench.label} tone="mid" crease="none" />
-        <Line d={rig.bench.labelLine} tone="faint" />
-        <Line d={rig.bench.labelRule} tone="lo" />
-        <Dots points={rig.bench.labelScrews} size={0.6} tone="mid" />
+          <FaceText transform={rig.client.titleMatrix} size={5.6} tone="hi">
+            {reply ? "RESPONSE" : client.label}
+          </FaceText>
+          <text
+            className="iso-face-text iso-sim-text"
+            data-tone={clientBroken ? "failure" : undefined}
+            transform={rig.client.subMatrix}
+            fontSize={4.6}
+          >
+            {clientBroken
+              ? 'NO "title"'
+              : reply
+                ? state.statusCode
+                : client.sublabel}
+          </text>
+          <g className="iso-sim-lamp" data-tone={state.clientTone}>
+            <Solid paths={rig.client.chassis.lamp} tone="hi" crease="none" />
+          </g>
+          <Solid paths={rig.client.keyboard} tone="mid" crease="faint" />
+          <Dots points={rig.client.keyDots} size={0.65} tone="mid" />
 
-        {/* 2. Twin-rail conduit beds & tracks */}
-        <Solid paths={rig.tracks.reqBed} tone="lo" crease="none" />
-        <Solid paths={rig.tracks.resBed} tone="lo" crease="none" />
-        <Line d={rig.tracks.reqTrack.ties} tone="faint" />
-        <Line
-          d={rig.tracks.reqTrack.railA}
-          tone={reqTrackTone}
-          flow={reqTrackTone !== "lo"}
-        />
-        <Line
-          d={rig.tracks.reqTrack.railB}
-          tone={reqTrackTone}
-          flow={reqTrackTone !== "lo"}
-        />
-        <Line d={rig.tracks.resTrack.ties} tone="faint" />
-        <Line
-          d={rig.tracks.resTrack.railA}
-          tone={resTrackTone}
-          flow={resTrackTone !== "lo"}
-        />
-        <Line
-          d={rig.tracks.resTrack.railB}
-          tone={resTrackTone}
-          flow={resTrackTone !== "lo"}
-        />
+          {/* 4. Arch back pillar (behind tracks & pucks) */}
+          <Solid paths={rig.arch.backPillar} tone="hi" crease="faint" />
 
-        {/* 3. Left station: Client terminal console */}
-        <Solid paths={rig.client.base} tone="hi" crease="faint" />
-        <Solid paths={rig.client.portReq} tone="mid" crease="none" />
-        <Solid paths={rig.client.portRes} tone="mid" crease="none" />
-        <Solid paths={rig.client.chassis.body} tone="hi" crease="faint" />
-        <Line d={rig.client.chassis.seam} tone="faint" />
-        <Solid paths={rig.client.chassis.cap} tone="hi" crease="faint" />
-        <Line d={rig.client.chassis.groove} tone="faint" />
-        <Line d={rig.client.chassis.vents} tone="lo" />
-        <Dots points={rig.client.chassis.screws} size={0.6} tone="mid" />
-        <Line d={rig.client.screenBezel} tone="mid" />
-        <g className="iso-sim-puck" data-tone={state.clientTone}>
-          <Solid
-            paths={rig.client.screenPlate}
-            tone={clientBroken ? "hi" : "mid"}
-            crease="none"
-            lit={clientBroken}
-          />
-        </g>
-        <FaceText transform={rig.client.titleMatrix} size={5.6} tone="hi">
-          {client.label}
-        </FaceText>
-        <text
-          className="iso-face-text iso-sim-text"
-          data-tone={clientBroken ? "failure" : undefined}
-          transform={rig.client.subMatrix}
-          fontSize={4.6}
-        >
-          {clientBroken ? 'NO "title"' : client.sublabel}
-        </text>
-        <g className="iso-sim-lamp" data-tone={state.clientTone}>
-          <Solid paths={rig.client.chassis.lamp} tone="hi" crease="none" />
-        </g>
-        <Solid paths={rig.client.keyboard} tone="mid" crease="faint" />
-        <Dots points={rig.client.keyDots} size={0.65} tone="mid" />
+          {/* 5. Moving Request & Response Pucks (ref-driven, zero re-renders) */}
+          <g
+            ref={reqARef}
+            className="iso-sim-puck"
+            data-tone={reqAPacket?.tone ?? "active"}
+            opacity="0"
+          >
+            <path className="iso-halo" d={rig.pucks.reqA.halo} />
+            <Solid paths={rig.pucks.reqA.box} tone="hi" crease="faint" lit />
+            <Line d={rig.pucks.reqA.stripe} tone="mid" />
+            <Line d={rig.pucks.reqA.label} tone="faint" />
+          </g>
+          <g
+            ref={reqBRef}
+            className="iso-sim-puck"
+            data-tone={reqBPacket?.tone ?? "failure"}
+            opacity="0"
+          >
+            <path className="iso-halo" d={rig.pucks.reqB.halo} />
+            <Solid paths={rig.pucks.reqB.box} tone="hi" crease="faint" lit />
+            <Line d={rig.pucks.reqB.stripe} tone="mid" />
+            <Line d={rig.pucks.reqB.label} tone="faint" />
+          </g>
+          <g
+            ref={resRef}
+            className="iso-sim-puck"
+            data-tone={resPacket?.tone ?? "success"}
+            opacity="0"
+          >
+            <path className="iso-halo" d={rig.pucks.res.halo} />
+            <Solid paths={rig.pucks.res.box} tone="hi" crease="faint" lit />
+            <Line d={rig.pucks.res.stripe} tone="mid" />
+            <Line d={rig.pucks.res.label} tone="faint" />
+          </g>
 
-        {/* 4. Arch back pillar (behind tracks & pucks) */}
-        <Solid paths={rig.arch.backPillar} tone="hi" crease="faint" />
-
-        {/* 5. Moving Request & Response Pucks (ref-driven, zero re-renders) */}
-        <g
-          ref={reqARef}
-          className="iso-sim-puck"
-          data-tone={reqAPacket?.tone ?? "active"}
-          opacity="0"
-        >
-          <path className="iso-halo" d={rig.pucks.reqA.halo} />
-          <Solid paths={rig.pucks.reqA.box} tone="hi" crease="faint" lit />
-          <Line d={rig.pucks.reqA.stripe} tone="mid" />
-          <Line d={rig.pucks.reqA.label} tone="faint" />
-        </g>
-        <g
-          ref={reqBRef}
-          className="iso-sim-puck"
-          data-tone={reqBPacket?.tone ?? "failure"}
-          opacity="0"
-        >
-          <path className="iso-halo" d={rig.pucks.reqB.halo} />
-          <Solid paths={rig.pucks.reqB.box} tone="hi" crease="faint" lit />
-          <Line d={rig.pucks.reqB.stripe} tone="mid" />
-          <Line d={rig.pucks.reqB.label} tone="faint" />
-        </g>
-        <g
-          ref={resRef}
-          className="iso-sim-puck"
-          data-tone={resPacket?.tone ?? "success"}
-          opacity="0"
-        >
-          <path className="iso-halo" d={rig.pucks.res.halo} />
-          <Solid paths={rig.pucks.res.box} tone="hi" crease="faint" lit />
-          <Line d={rig.pucks.res.stripe} tone="mid" />
-          <Line d={rig.pucks.res.label} tone="faint" />
-        </g>
-
-        {/* 6. Arch front pillar, dipping stamp head & overhead gantry bridge */}
-        <g ref={stampHeadRef}>
-          <Solid paths={rig.arch.stampHead} tone="hi" crease="faint" />
-        </g>
-        <Solid paths={rig.arch.frontPillar} tone="hi" crease="faint" />
-        <Solid paths={rig.arch.bridge} tone="hi" crease="faint" />
-        <Line d={rig.arch.bridgeGroove} tone="faint" />
-        <Solid paths={rig.arch.stampPlate} tone="mid" crease="none" />
-        <FaceText
-          transform={rig.arch.methodMatrix}
-          size={6.4}
-          tone="hi"
-          anchor="start"
-        >
-          {state.activeMethod}
-        </FaceText>
-        <FaceText
-          transform={rig.arch.pathMatrix}
-          size={4.4}
-          tone="mid"
-          anchor="middle"
-        >
-          {state.activeMethod}
-        </FaceText>
-        <g className="iso-sim-lamp" data-tone={archTone}>
-          <Solid paths={rig.arch.bridgeLamp} tone="hi" crease="none" />
-        </g>
-
-        {/* 7. Right station: Library API Card-Catalog Server Cabinet */}
-        <Solid paths={rig.cabinet.body} tone="hi" crease="faint" />
-        <Solid paths={rig.cabinet.cap} tone="hi" crease="faint" />
-        <Line d={rig.cabinet.topGroove} tone="faint" />
-        <Line d={rig.cabinet.vents} tone="lo" />
-        <Dots points={rig.cabinet.screws} size={0.6} tone="mid" />
-
-        {/* Physical index drawers (#44 bottom -> #41 top for painter's order) */}
-        {rig.cabinet.drawers.map((drawer) => (
-          <CatalogDrawer
-            key={drawer.id}
-            drawer={drawer}
-            book={state.books[drawer.id]}
-            reaching={state.reaching.includes(drawer.id)}
-          />
-        ))}
-
-        {/* Top Status Semaphore Tower */}
-        <Solid paths={rig.cabinet.semaphore.base} tone="hi" crease="faint" />
-        <Solid paths={rig.cabinet.semaphore.tower} tone="hi" crease="faint" />
-        <g className="iso-sim-lamp" data-tone={state.semaphoreTone}>
-          <Solid
-            paths={rig.cabinet.semaphore.beacon}
+          {/* 6. Arch front pillar, dipping stamp head & overhead gantry bridge */}
+          <g ref={stampHeadRef}>
+            <Solid paths={rig.arch.stampHead} tone="hi" crease="faint" />
+          </g>
+          <Solid paths={rig.arch.frontPillar} tone="hi" crease="faint" />
+          <Solid paths={rig.arch.bridge} tone="hi" crease="faint" />
+          <Line d={rig.arch.bridgeGroove} tone="faint" />
+          <Solid paths={rig.arch.stampPlate} tone="mid" crease="none" />
+          <FaceText
+            transform={rig.arch.methodMatrix}
+            size={6.4}
             tone="hi"
-            crease="faint"
-          />
-        </g>
-        <text
-          className="iso-face-text iso-sim-text"
-          data-tone={
-            state.semaphoreTone === "neutral" ? undefined : state.semaphoreTone
-          }
-          transform={rig.cabinet.semaphore.codeMatrix}
-          fontSize={8.5}
-          textAnchor="middle"
-        >
-          {state.statusCode}
-        </text>
-        <FaceText
-          transform={rig.cabinet.semaphore.tagMatrix}
-          size={3.8}
-          tone="lo"
-          anchor="middle"
-        >
-          HTTP
-        </FaceText>
+            anchor="start"
+          >
+            {state.activeMethod}
+          </FaceText>
+          <FaceText
+            transform={rig.arch.pathMatrix}
+            size={4.4}
+            tone="mid"
+            anchor="middle"
+          >
+            {state.activeMethod}
+          </FaceText>
+          <g className="iso-sim-lamp" data-tone={archTone}>
+            <Solid paths={rig.arch.bridgeLamp} tone="hi" crease="none" />
+          </g>
 
-        {/* 8. Station annotations & Request/Response readout plates */}
-        <text
-          x={rig.cabinet.titleAnchor[0]}
-          y={rig.cabinet.titleAnchor[1]}
-          textAnchor="middle"
-          className={styles.heading}
-        >
-          {scenario === "rename"
-            ? "Library API · title → name"
-            : "Library API · Catalog"}
-        </text>
+          {/* 7. Right station: Library API Card-Catalog Server Cabinet */}
+          <Solid paths={rig.cabinet.body} tone="hi" crease="faint" />
+          <Solid paths={rig.cabinet.cap} tone="hi" crease="faint" />
+          <Line d={rig.cabinet.topGroove} tone="faint" />
+          <Line d={rig.cabinet.vents} tone="lo" />
+          <Dots points={rig.cabinet.screws} size={0.6} tone="mid" />
 
-        {state.serverNote ? (
+          {/* Physical index drawers (#44 bottom -> #41 top for painter's order) */}
+          {rig.cabinet.drawers.map((drawer) => (
+            <CatalogDrawer
+              key={drawer.id}
+              drawer={drawer}
+              book={state.books[drawer.id]}
+              reaching={state.reaching.includes(drawer.id)}
+            />
+          ))}
+
+          {/* Top Status Semaphore Tower */}
+          <Solid paths={rig.cabinet.semaphore.base} tone="hi" crease="faint" />
+          <Solid paths={rig.cabinet.semaphore.tower} tone="hi" crease="faint" />
+          <g className="iso-sim-lamp" data-tone={state.semaphoreTone}>
+            <Solid
+              paths={rig.cabinet.semaphore.beacon}
+              tone="hi"
+              crease="faint"
+            />
+          </g>
           <text
-            x={rig.cabinet.titleAnchor[0]}
-            y={rig.cabinet.titleAnchor[1] + 16}
-            textAnchor="middle"
-            className={styles.code}
-            data-prose=""
-            data-look={
-              state.serverNote.tone === "failure"
-                ? "failure"
-                : state.serverNote.tone === "active"
-                  ? "active"
-                  : "muted"
+            className="iso-face-text iso-sim-text"
+            data-tone={
+              state.semaphoreTone === "neutral"
+                ? undefined
+                : state.semaphoreTone
             }
-          >
-            {state.serverNote.text}
-          </text>
-        ) : null}
-
-        {state.shelfNote ? (
-          <text
-            x={rig.cabinet.noteAnchor[0]}
-            y={rig.cabinet.noteAnchor[1] + 22}
+            transform={rig.cabinet.semaphore.codeMatrix}
+            fontSize={8.5}
             textAnchor="middle"
-            className={styles.code}
-            data-prose=""
-            data-look="failure"
           >
-            {state.shelfNote}
+            {state.statusCode}
           </text>
-        ) : null}
-
-        <ReadoutPlate
-          y={REQUEST_Y}
-          heading={state.requestHeading}
-          lines={state.request}
-        />
-
-        <ReadoutPlate
-          y={RESPONSE_Y}
-          heading="Response"
-          lines={state.response}
-          groupRef={responseRef}
-          initialOpacity={initialResponseOpacity}
-        />
-      </IsoSimulationStage>
+          <FaceText
+            transform={rig.cabinet.semaphore.tagMatrix}
+            size={3.8}
+            tone="lo"
+            anchor="middle"
+          >
+            HTTP
+          </FaceText>
+        </IsoSimulationStage>
+        <div className={styles.shelf} aria-label="Library catalogue">
+          {BOOK_IDS.map((id) => {
+            const { status, copies } = state.books[id];
+            return (
+              <div key={id} data-status={status}>
+                <span>{status === "absent" ? "Empty" : TITLES[id]}</span>
+                <small>
+                  {status === "absent"
+                    ? "Free slot"
+                    : status === "deleted"
+                      ? "Deleted"
+                      : copies === 1
+                        ? "1 copy"
+                        : `${copies} copies`}
+                </small>
+              </div>
+            );
+          })}
+        </div>
+        <div className={styles.activity} data-tone={state.serverTone}>
+          {activity}
+        </div>
+      </div>
     </SimulationFrame>
   );
 }

@@ -33,18 +33,3 @@
 .note[data-tone="failure"] {
   fill: var(--color-failure);
 }
-
-/* The one line the logger writes, or a note that nothing was written. */
-
-.log {
-  fill: var(--color-strong);
-  font-size: var(--text-12);
-}
-
-.log[data-code] {
-  font-family: var(--font-mono);
-}
-
-.log[data-tone="failure"] {
-  fill: var(--color-failure);
-}

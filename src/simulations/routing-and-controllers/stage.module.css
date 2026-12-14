@@ -107,3 +107,45 @@
 .code[data-tone="failure"] {
   fill: var(--color-failure);
 }
+
+.details {
+  padding: 12px 20px;
+  font-size: var(--text-14);
+  line-height: 1.6;
+}
+
+.details ol {
+  padding: 0;
+  margin: 10px 0;
+}
+
+.details li {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 1fr;
+  gap: 8px;
+  padding: 8px;
+  border-bottom: var(--stroke) solid var(--color-border);
+}
+
+.details li[data-verdict="match"] {
+  background: var(--color-success-soft);
+}
+
+.details li[data-verdict="wrong"] {
+  background: var(--color-failure-soft);
+}
+
+.details code {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 600px) {
+  .details li {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .details li code {
+    grid-column: 1 / -1;
+  }
+}

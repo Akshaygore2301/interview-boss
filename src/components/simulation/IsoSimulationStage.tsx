@@ -127,8 +127,14 @@ export function useStepAnimation(
  * inside the drawing. The loop runs only while the view is still moving.
  * Pass `snap` while a step has no movement time (reduced motion, Reset,
  * Previous, a new scenario) so the view jumps instead of panning back.
+ * Raise `trackingRate` to follow a fast-moving point more closely.
  */
-export function useStageCamera(width: number, height: number, snap: boolean) {
+export function useStageCamera(
+  width: number,
+  height: number,
+  snap: boolean,
+  trackingRate = 3.5,
+) {
   const cameraRef = React.useRef<SVGGElement>(null);
   const target = React.useRef({ x: 0, y: 0, w: width, h: height });
   const view = React.useRef({ x: 0, y: 0, w: width, h: height });
@@ -177,7 +183,7 @@ export function useStageCamera(width: number, height: number, snap: boolean) {
         last = now;
         const t = target.current;
         const v = view.current;
-        const k = jump.current ? 1 : 1 - Math.exp(-dt * 3.5);
+        const k = jump.current ? 1 : 1 - Math.exp(-dt * trackingRate);
         v.x += (t.x - v.x) * k;
         v.y += (t.y - v.y) * k;
         v.w += (t.w - v.w) * k;
@@ -197,7 +203,7 @@ export function useStageCamera(width: number, height: number, snap: boolean) {
       };
       raf.current = requestAnimationFrame(tick);
     },
-    [width, height],
+    [width, height, trackingRate],
   );
 
   return { cameraRef, look };

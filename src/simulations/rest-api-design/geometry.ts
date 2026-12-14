@@ -96,8 +96,7 @@ export interface LibraryRigGeometry {
     vents: string;
     screws: Flat[];
     drawers: DrawerArt[];
-    titleAnchor: Flat;
-    noteAnchor: Flat;
+    drawerCenter: Flat;
     semaphore: {
       base: SolidPaths;
       tower: SolidPaths;
@@ -117,18 +116,12 @@ export function buildLibraryRig(): LibraryRigGeometry {
     [280, 126, 60],
   ];
 
-  const fitted = fitProjection(bounds, VIEW_W, VIEW_H, {
+  const P = fitProjection(bounds, VIEW_W, VIEW_H, {
     pad: 26,
     headroom: 14,
     azimuth: 58,
     elevation: 25,
   });
-
-  // Nudge rig right so the left-side Request/Response readout plates have clean room.
-  const P: Projection = {
-    ...fitted,
-    origin: [fitted.origin[0] + 68, fitted.origin[1] + 8],
-  };
 
   const bench = buildBenchBase(BASE_PLAN, P, {
     baseH: 9,
@@ -286,8 +279,7 @@ export function buildLibraryRig(): LibraryRigGeometry {
     vents: cabVents,
     screws: cabScrews,
     drawers,
-    titleAnchor: iso([284, 22, cabTopZ + 33], P),
-    noteAnchor: iso([284, 128, 0], P),
+    drawerCenter: iso([284, 118, 36], P),
     semaphore,
   };
 

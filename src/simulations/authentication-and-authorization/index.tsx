@@ -1,3 +1,4 @@
+import { iso } from "@/components/analogy/iso/iso-kit";
 import * as React from "react";
 import { useMemo, useRef, useState } from "react";
 import {
@@ -12,9 +13,14 @@ import {
   easeInOut,
   moveGroupTo,
   samplePath3,
+  useStageCamera,
   useStepAnimation,
 } from "@/components/simulation/IsoSimulationStage";
-import { SimulationFrame } from "@/components/simulation/SimulationFrame";
+import { GuidedStage, StepDetails } from "@/components/simulation/GuidedStage";
+import {
+  SimulationFrame,
+  type Focus,
+} from "@/components/simulation/SimulationFrame";
 import {
   useSimulation,
   type Step,
@@ -136,12 +142,7 @@ function storyFrom(caption: string, ready: State) {
 
 type Add = ReturnType<typeof storyFrom>["add"];
 
-function send(
-  state: State,
-  id: string,
-  to: StationId[],
-  span: Span = [0, 1],
-) {
+function send(state: State, id: string, to: StationId[], span: Span = [0, 1]) {
   const p = state.packets[id];
   p.path = [...p.path, ...to];
   p.visible = true;
@@ -367,6 +368,7 @@ function normalStory(mode: Mode): Step<State>[] {
     },
     (s) => {
       s.clock = "10:20";
+      s.loginDim = true;
       send(s, "request", ["authn"]);
       s.activeLinks = ["browser-authn"];
     },
@@ -541,7 +543,7 @@ function wrongRoleStory(mode: Mode): Step<State>[] {
   add(
     {
       caption:
-        "The server answers 403 Forbidden. Unlike a 401, logging in again will not help: the server knows who Sam is, but his role does not allow this.",
+        "The server returns 403 Forbidden. Sam proved his identity, but his role does not allow deletion.",
       duration: 1400,
       tone: "failure",
     },
@@ -670,19 +672,172 @@ const STATIC_BASE = (
   </g>
 );
 
+function accessView(state: State, session: boolean) {
+  const { packets, tones, authnNote, authzNote } = state;
+  const login = !state.loginDim;
+  const credential = session ? "Session cookie" : "JWT";
+  const response = packets.response.visible
+    ? packets.response.label
+    : packets.loginReply.visible
+      ? "200"
+      : "Waiting";
+  const request = login ? "POST /login" : `${packets.request.label} /books/42`;
+  const denied = tones.authn === "failure";
+  const identity =
+    authnNote?.text ?? (tones.authn === "active" ? "Checking" : "Waiting");
+  const permission = denied ? "Skipped" : (authzNote?.text ?? "Waiting");
+  const readings = login
+    ? [
+        {
+          label: "Password",
+          value: state.passwordOk ? "Accepted" : "Pending",
+          tone: tones.login,
+        },
+        {
+          label: credential,
+          value: packets.loginReply.visible
+            ? "Saved"
+            : state.passwordOk
+              ? "Created"
+              : "Pending",
+          tone: tones.store,
+        },
+      ]
+    : [
+        { label: "Identity", value: identity, tone: tones.authn },
+        { label: "Permission", value: permission, tone: tones.authz },
+      ];
+  const focus: Focus = {
+    heading: login
+      ? "How will the server recognise Sam?"
+      : "Who made this request?",
+    cells: login
+      ? [
+          ["Browser", "Sam"],
+          [
+            "Server",
+            state.passwordOk
+              ? session
+                ? "Creates session"
+                : "Signs JWT"
+              : "Check password",
+          ],
+          ["App", packets.loginReply.visible ? credential : "Waiting"],
+        ]
+      : [
+          ["Credential", credential],
+          ["Check", session ? "Session lookup" : "JWT signature"],
+          ["Identity", identity],
+        ],
+  };
+  if (state.savedLines.some((line) => line.tone === "failure") && !authnNote) {
+    focus.heading = "The role changed but the signature stayed the same";
+    focus.cells = [
+      ["Original role", "member"],
+      ["Edited role", "admin"],
+      ["Signature", SIGNATURE],
+    ];
+  }
+  if (authnNote) {
+    focus.heading = denied
+      ? "Identity check failed"
+      : packets.request.label === "DELETE"
+        ? "Can Sam delete book 42?"
+        : "Can Sam read book 42?";
+    focus.cells = denied
+      ? [
+          ["Credential", credential],
+          ["Problem", identity],
+          ["Next step", "Log in again"],
+        ]
+      : [
+          ["Sam’s role", "Member"],
+          [
+            "Required role",
+            packets.request.label === "DELETE" ? "Admin" : "Member",
+          ],
+          [
+            "Result",
+            authzNote
+              ? tones.authz === "success"
+                ? "Allowed"
+                : "Denied"
+              : "Checking",
+          ],
+        ];
+  }
+  if (packets.response.visible) {
+    focus.heading =
+      response === "401"
+        ? "401 · Log in again"
+        : response === "403"
+          ? "403 · Sam needs permission"
+          : "200 · The app receives the book";
+    focus.cells = [
+      ["Request", request],
+      ["Response", response],
+      ["App", state.screen.text],
+    ];
+  }
+  const rows: [string, string][] = [
+    ["Time", state.clock],
+    ["Saved in app", state.savedLines.map((line) => line.text).join(" · ")],
+    [
+      session ? "Session store" : "Signature",
+      [state.storeNoteTop?.text, state.storeNoteBot?.text]
+        .filter(Boolean)
+        .join(" · ") || "Waiting",
+    ],
+    ["Identity", identity],
+    ["Permission", permission],
+    ["Book", state.booksNote?.text ?? "Not accessed"],
+    ["App", state.screen.text],
+  ];
+  return {
+    request,
+    response,
+    readings,
+    focus,
+    rows,
+    activity: login
+      ? "Log in"
+      : packets.response.visible
+        ? "Reply to app"
+        : denied || !authnNote
+          ? "Authentication"
+          : "Authorization",
+  };
+}
+
 export default function AuthenticationAndAuthorization() {
   const [mode, setMode] = useState<Mode>("session");
   const [broken, setBroken] = useState<Broken>("none");
   const steps = useMemo(() => buildSteps(mode, broken), [mode, broken]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
+  const durationSec = typeof move.duration === "number" ? move.duration : 0;
+  const { cameraRef, look } = useStageCamera(
+    WIDTH,
+    HEIGHT,
+    durationSec === 0,
+    8,
+  );
   const session = mode === "session";
 
+  const view = accessView(state, session);
   const puckRefs = useRef<Record<string, SVGGElement | null>>({});
-  const durationSec = typeof move.duration === "number" ? move.duration : 0;
   const stepKey = `${mode}:${broken}:${sim.index}`;
 
   useStepAnimation(stepKey, durationSec, (progress) => {
+    const target: StationId =
+      state.tones.authz !== "neutral"
+        ? "authz"
+        : state.tones.authn !== "neutral"
+          ? "authn"
+          : state.passwordOk
+            ? "login"
+            : "browserBot";
+    let center = STATIONS[target];
     for (const [id, p] of Object.entries(state.packets)) {
       const el = puckRefs.current[id];
       if (!el) continue;
@@ -697,8 +852,17 @@ export default function AuthenticationAndAuthorization() {
           : 1;
       const pts = p.path.map((s) => STATIONS[s]);
       const pos = samplePath3(pts, easeInOut(local));
-      moveGroupTo(el, PUCK_ORIGIN, pos, P, true);
+      if (progress >= start && progress <= end) center = pos;
+      moveGroupTo(
+        el,
+        PUCK_ORIGIN,
+        pos,
+        P,
+        progress >= start && progress <= end,
+      );
     }
+    const [x, y] = iso(center, P);
+    look(sim.atStart ? null : [x, y - 22], 3);
   });
 
   const toggle = (next: Exclude<Broken, "none">) => {
@@ -719,6 +883,11 @@ export default function AuthenticationAndAuthorization() {
   return (
     <SimulationFrame
       sim={sim}
+      focus={(i) => accessView(steps[i].state, session).focus}
+      chapter={session ? "Session cookie" : "JWT"}
+      meter={state.clock}
+      panel={<StepDetails rows={view.rows} />}
+      detailsLabel="Credential and access checks"
       title="Log in to a library app, then make a request"
       options={
         <OptionGroup
@@ -754,251 +923,267 @@ export default function AuthenticationAndAuthorization() {
         </>
       }
     >
-      <IsoSimulationStage
-        width={WIDTH}
-        height={HEIGHT}
-        label="An isometric identity and access gate bench showing Sam's browser, login station, session store or secret key, authentication gate, authorization gate, and books vault."
+      <GuidedStage
+        request={view.request}
+        response={view.response}
+        readings={view.readings}
+        activity={view.activity}
       >
-        {STATIC_BASE}
+        <IsoSimulationStage
+          cameraRef={cameraRef}
+          width={WIDTH}
+          height={HEIGHT}
+          label="An isometric identity and access gate bench showing Sam's browser, login station, session store or secret key, authentication gate, authorization gate, and books vault."
+        >
+          {STATIC_BASE}
 
-        {(Object.keys(TRACKS) as LinkId[]).map((id) => (
-          <g
-            key={id}
-            className={
-              state.loginDim && LOGIN_LINKS.includes(id)
-                ? "iso-sim-dim"
-                : "iso-sim-live"
-            }
-          >
-            <Line d={TRACKS[id].ties} tone="faint" />
-            <Line d={TRACKS[id].railA} tone={trackTone(id)} />
-            <Line d={TRACKS[id].railB} tone={trackTone(id)} />
-          </g>
-        ))}
-
-        <g className={state.loginDim ? "iso-sim-dim" : "iso-sim-live"}>
-          <Solid
-            paths={LOGIN_ART.body}
-            tone="mid"
-            crease="faint"
-            inner={<Line d={LOGIN_ART.seam} tone="faint" />}
-          />
-          <Solid paths={LOGIN_ART.cap} tone="mid" crease="faint" />
-          <Line d={LOGIN_ART.groove} tone="faint" />
-          <Line d={LOGIN_ART.vents} tone="faint" />
-          <Dots points={LOGIN_ART.screws} size={0.45} tone="mid" />
-          <g className="iso-sim-lamp" data-tone={state.tones.login}>
-            <Solid paths={LOGIN_ART.lamp} tone="hi" crease="none" />
-          </g>
-          <FaceText transform={LOGIN_ART.labelAt} size={6.5} tone="hi">
-            Log in
-          </FaceText>
-          <FaceText transform={LOGIN_ART.subAt} size={5} tone="mid">
-            POST /login
-          </FaceText>
-          {state.passwordOk && (
-            <text
-              className="iso-face-text iso-sim-text"
-              data-tone="success"
-              transform={LOGIN_ART.noteAt}
-              fontSize={6}
+          {(Object.keys(TRACKS) as LinkId[]).map((id) => (
+            <g
+              key={id}
+              className={
+                state.loginDim && LOGIN_LINKS.includes(id)
+                  ? "iso-sim-dim"
+                  : "iso-sim-live"
+              }
             >
-              Password ✓
-            </text>
-          )}
-        </g>
-
-        <g>
-          <Solid
-            paths={STORE_ART.body}
-            tone="mid"
-            crease="faint"
-            inner={<Line d={STORE_ART.seam} tone="faint" />}
-          />
-          <Solid paths={STORE_ART.cap} tone="mid" crease="faint" />
-          <Line d={STORE_ART.groove} tone="faint" />
-          <Solid paths={STORE_ART.dial} tone="hi" crease="faint" />
-          <Dots points={STORE_ART.screws} size={0.45} tone="mid" />
-          <g className="iso-sim-lamp" data-tone={state.tones.store}>
-            <Solid paths={STORE_ART.lamp} tone="hi" crease="none" />
-          </g>
-          <FaceText transform={STORE_ART.labelAt} size={6} tone="hi">
-            {session ? "Session store" : "Secret key"}
-          </FaceText>
-          <FaceText transform={STORE_ART.subAt} size={4.8} tone="mid">
-            {session ? "ID → user" : "server secret"}
-          </FaceText>
-          {state.storeNoteTop && (
-            <text
-              className={`iso-face-text ${toneClass(state.storeNoteTop.tone) ?? ""}`}
-              data-tone={state.storeNoteTop.tone}
-              transform={STORE_ART.noteTopAt}
-              fontSize={5.8}
-            >
-              {state.storeNoteTop.text}
-            </text>
-          )}
-          {state.storeNoteBot && (
-            <text
-              className={`iso-face-text ${toneClass(state.storeNoteBot.tone) ?? ""}`}
-              data-tone={state.storeNoteBot.tone}
-              transform={STORE_ART.noteBotAt}
-              fontSize={5.8}
-            >
-              {state.storeNoteBot.text}
-            </text>
-          )}
-        </g>
-
-        <g>
-          <Solid paths={AUTHN_ART.body} tone="mid" crease="faint" />
-          <Solid paths={AUTHN_ART.cap} tone="mid" crease="faint" />
-          <Solid paths={AUTHN_ART.postBack} tone="mid" crease="faint" />
-          <FaceText transform={AUTHN_ART.labelAt} size={6} tone="hi">
-            Who are you?
-          </FaceText>
-          <FaceText transform={AUTHN_ART.subAt} size={4.8} tone="mid">
-            authentication
-          </FaceText>
-
-          <Solid paths={AUTHZ_ART.body} tone="mid" crease="faint" />
-          <Solid paths={AUTHZ_ART.cap} tone="mid" crease="faint" />
-          <Solid paths={AUTHZ_ART.postBack} tone="mid" crease="faint" />
-          <FaceText transform={AUTHZ_ART.labelAt} size={6} tone="hi">
-            Allowed?
-          </FaceText>
-          <FaceText transform={AUTHZ_ART.subAt} size={4.8} tone="mid">
-            authorization
-          </FaceText>
-
-          <Solid
-            paths={BOOKS_ART.body}
-            tone="mid"
-            crease="faint"
-            inner={<Line d={BOOKS_ART.drawers} tone="lo" />}
-          />
-          <Solid paths={BOOKS_ART.cap} tone="mid" crease="faint" />
-          <Line d={BOOKS_ART.groove} tone="faint" />
-          <Dots points={BOOKS_ART.screws} size={0.45} tone="mid" />
-          <g className="iso-sim-lamp" data-tone={state.tones.books}>
-            <Solid paths={BOOKS_ART.lamp} tone="hi" crease="none" />
-          </g>
-          <FaceText transform={BOOKS_ART.labelAt} size={6.5} tone="hi">
-            Books
-          </FaceText>
-          <FaceText transform={BOOKS_ART.subAt} size={4.8} tone="mid">
-            route handler
-          </FaceText>
-          {state.booksNote && (
-            <text
-              className={`iso-face-text ${toneClass(state.booksNote.tone) ?? ""}`}
-              data-tone={state.booksNote.tone}
-              transform={BOOKS_ART.noteAt}
-              fontSize={6}
-            >
-              {state.booksNote.text}
-            </text>
-          )}
-        </g>
-
-        {Object.entries(state.packets).map(([id, p]) => (
-          <g
-            key={id}
-            ref={(el) => {
-              puckRefs.current[id] = el;
-            }}
-            className="iso-sim-puck"
-            data-tone={p.tone}
-            opacity={0}
-          >
-            <path className="iso-halo" d={PUCK_ART.halo} />
-            <Solid paths={PUCK_ART.box} tone="hi" crease="faint" />
-            <Line d={PUCK_ART.label} tone="faint" />
-            <FaceText
-              transform={PUCK_TEXT_AT}
-              size={5.2}
-              tone="hi"
-              anchor="middle"
-            >
-              {p.label}
-            </FaceText>
-          </g>
-        ))}
-
-        <g>
-          <Solid paths={AUTHN_ART.beam} tone="hi" crease="faint" />
-          <Solid paths={AUTHN_ART.postFront} tone="mid" crease="faint" />
-          <g className="iso-sim-lamp" data-tone={state.tones.authn}>
-            <Solid paths={AUTHN_ART.lamp} tone="hi" crease="none" />
-          </g>
-          {state.authnNote && (
-            <text
-              className={`iso-face-text ${toneClass(state.authnNote.tone) ?? ""}`}
-              data-tone={state.authnNote.tone}
-              transform={AUTHN_ART.noteAt}
-              fontSize={5.8}
-            >
-              {state.authnNote.text}
-            </text>
-          )}
-
-          <Solid paths={AUTHZ_ART.beam} tone="hi" crease="faint" />
-          <Solid paths={AUTHZ_ART.postFront} tone="mid" crease="faint" />
-          <g className="iso-sim-lamp" data-tone={state.tones.authz}>
-            <Solid paths={AUTHZ_ART.lamp} tone="hi" crease="none" />
-          </g>
-          {state.authzNote && (
-            <text
-              className={`iso-face-text ${toneClass(state.authzNote.tone) ?? ""}`}
-              data-tone={state.authzNote.tone}
-              transform={AUTHZ_ART.noteAt}
-              fontSize={5.8}
-            >
-              {state.authzNote.text}
-            </text>
-          )}
-        </g>
-
-        <g>
-          <Solid paths={BROWSER_ART.body} tone="mid" crease="faint" />
-          <Solid paths={BROWSER_ART.bezel} tone="hi" crease="faint" />
-          <Line d={BROWSER_ART.groove} tone="faint" />
-          <Line d={BROWSER_ART.divider1} tone="faint" />
-          <Line d={BROWSER_ART.divider2} tone="faint" />
-          <Dots points={BROWSER_ART.screws} size={0.5} tone="mid" />
-          <FaceText transform={BROWSER_ART.titleAt} size={7} tone="hi">
-            {"Sam's browser"}
-          </FaceText>
-          <FaceText transform={BROWSER_ART.clockAt} size={5.8} tone="mid">
-            {`Time: ${state.clock}`}
-          </FaceText>
-          <FaceText transform={BROWSER_ART.savedHeaderAt} size={5.8} tone="hi">
-            {state.savedHeader}
-          </FaceText>
-          {state.savedLines.map((line, i) => (
-            <text
-              key={`${i}-${line.text}`}
-              className={`iso-face-text ${toneClass(line.tone) ?? ""}`}
-              data-tone={line.tone ?? "mid"}
-              transform={BROWSER_ART.savedLinesAt[i]}
-              fontSize={5.4}
-            >
-              {line.text}
-            </text>
+              <Line d={TRACKS[id].ties} tone="faint" />
+              <Line d={TRACKS[id].railA} tone={trackTone(id)} />
+              <Line d={TRACKS[id].railB} tone={trackTone(id)} />
+            </g>
           ))}
-          <FaceText transform={BROWSER_ART.screenHeaderAt} size={5.5} tone="mid">
-            On screen
-          </FaceText>
-          <text
-            className={`iso-face-text ${toneClass(state.screen.tone) ?? ""}`}
-            data-tone={state.screen.tone}
-            transform={BROWSER_ART.screenValAt}
-            fontSize={6.2}
-          >
-            {state.screen.text}
-          </text>
-        </g>
-      </IsoSimulationStage>
+
+          <g className={state.loginDim ? "iso-sim-dim" : "iso-sim-live"}>
+            <Solid
+              paths={LOGIN_ART.body}
+              tone="mid"
+              crease="faint"
+              inner={<Line d={LOGIN_ART.seam} tone="faint" />}
+            />
+            <Solid paths={LOGIN_ART.cap} tone="mid" crease="faint" />
+            <Line d={LOGIN_ART.groove} tone="faint" />
+            <Line d={LOGIN_ART.vents} tone="faint" />
+            <Dots points={LOGIN_ART.screws} size={0.45} tone="mid" />
+            <g className="iso-sim-lamp" data-tone={state.tones.login}>
+              <Solid paths={LOGIN_ART.lamp} tone="hi" crease="none" />
+            </g>
+            <FaceText transform={LOGIN_ART.labelAt} size={6.5} tone="hi">
+              Log in
+            </FaceText>
+            <FaceText transform={LOGIN_ART.subAt} size={5} tone="mid">
+              POST /login
+            </FaceText>
+            {state.passwordOk && (
+              <text
+                className="iso-face-text iso-sim-text"
+                data-tone="success"
+                transform={LOGIN_ART.noteAt}
+                fontSize={6}
+              >
+                Password ✓
+              </text>
+            )}
+          </g>
+
+          <g>
+            <Solid
+              paths={STORE_ART.body}
+              tone="mid"
+              crease="faint"
+              inner={<Line d={STORE_ART.seam} tone="faint" />}
+            />
+            <Solid paths={STORE_ART.cap} tone="mid" crease="faint" />
+            <Line d={STORE_ART.groove} tone="faint" />
+            <Solid paths={STORE_ART.dial} tone="hi" crease="faint" />
+            <Dots points={STORE_ART.screws} size={0.45} tone="mid" />
+            <g className="iso-sim-lamp" data-tone={state.tones.store}>
+              <Solid paths={STORE_ART.lamp} tone="hi" crease="none" />
+            </g>
+            <FaceText transform={STORE_ART.labelAt} size={6} tone="hi">
+              {session ? "Session store" : "Secret key"}
+            </FaceText>
+            <FaceText transform={STORE_ART.subAt} size={4.8} tone="mid">
+              {session ? "ID → user" : "server secret"}
+            </FaceText>
+            {state.storeNoteTop && (
+              <text
+                className={`iso-face-text ${toneClass(state.storeNoteTop.tone) ?? ""}`}
+                data-tone={state.storeNoteTop.tone}
+                transform={STORE_ART.noteTopAt}
+                fontSize={5.8}
+              >
+                {state.storeNoteTop.text}
+              </text>
+            )}
+            {state.storeNoteBot && (
+              <text
+                className={`iso-face-text ${toneClass(state.storeNoteBot.tone) ?? ""}`}
+                data-tone={state.storeNoteBot.tone}
+                transform={STORE_ART.noteBotAt}
+                fontSize={5.8}
+              >
+                {state.storeNoteBot.text}
+              </text>
+            )}
+          </g>
+
+          <g>
+            <Solid paths={AUTHN_ART.body} tone="mid" crease="faint" />
+            <Solid paths={AUTHN_ART.cap} tone="mid" crease="faint" />
+            <Solid paths={AUTHN_ART.postBack} tone="mid" crease="faint" />
+            <FaceText transform={AUTHN_ART.labelAt} size={6} tone="hi">
+              Who are you?
+            </FaceText>
+            <FaceText transform={AUTHN_ART.subAt} size={4.8} tone="mid">
+              authentication
+            </FaceText>
+
+            <Solid paths={AUTHZ_ART.body} tone="mid" crease="faint" />
+            <Solid paths={AUTHZ_ART.cap} tone="mid" crease="faint" />
+            <Solid paths={AUTHZ_ART.postBack} tone="mid" crease="faint" />
+            <FaceText transform={AUTHZ_ART.labelAt} size={6} tone="hi">
+              Allowed?
+            </FaceText>
+            <FaceText transform={AUTHZ_ART.subAt} size={4.8} tone="mid">
+              authorization
+            </FaceText>
+
+            <Solid
+              paths={BOOKS_ART.body}
+              tone="mid"
+              crease="faint"
+              inner={<Line d={BOOKS_ART.drawers} tone="lo" />}
+            />
+            <Solid paths={BOOKS_ART.cap} tone="mid" crease="faint" />
+            <Line d={BOOKS_ART.groove} tone="faint" />
+            <Dots points={BOOKS_ART.screws} size={0.45} tone="mid" />
+            <g className="iso-sim-lamp" data-tone={state.tones.books}>
+              <Solid paths={BOOKS_ART.lamp} tone="hi" crease="none" />
+            </g>
+            <FaceText transform={BOOKS_ART.labelAt} size={6.5} tone="hi">
+              Books
+            </FaceText>
+            <FaceText transform={BOOKS_ART.subAt} size={4.8} tone="mid">
+              route handler
+            </FaceText>
+            {state.booksNote && (
+              <text
+                className={`iso-face-text ${toneClass(state.booksNote.tone) ?? ""}`}
+                data-tone={state.booksNote.tone}
+                transform={BOOKS_ART.noteAt}
+                fontSize={6}
+              >
+                {state.booksNote.text}
+              </text>
+            )}
+          </g>
+
+          {Object.entries(state.packets).map(([id, p]) => (
+            <g
+              key={id}
+              ref={(el) => {
+                puckRefs.current[id] = el;
+              }}
+              className="iso-sim-puck"
+              data-tone={p.tone}
+              opacity={0}
+            >
+              <path className="iso-halo" d={PUCK_ART.halo} />
+              <Solid paths={PUCK_ART.box} tone="hi" crease="faint" />
+              <Line d={PUCK_ART.label} tone="faint" />
+              <FaceText
+                transform={PUCK_TEXT_AT}
+                size={5.2}
+                tone="hi"
+                anchor="middle"
+              >
+                {p.label}
+              </FaceText>
+            </g>
+          ))}
+
+          <g>
+            <Solid paths={AUTHN_ART.beam} tone="hi" crease="faint" />
+            <Solid paths={AUTHN_ART.postFront} tone="mid" crease="faint" />
+            <g className="iso-sim-lamp" data-tone={state.tones.authn}>
+              <Solid paths={AUTHN_ART.lamp} tone="hi" crease="none" />
+            </g>
+            {state.authnNote && (
+              <text
+                className={`iso-face-text ${toneClass(state.authnNote.tone) ?? ""}`}
+                data-tone={state.authnNote.tone}
+                transform={AUTHN_ART.noteAt}
+                fontSize={5.8}
+              >
+                {state.authnNote.text}
+              </text>
+            )}
+
+            <Solid paths={AUTHZ_ART.beam} tone="hi" crease="faint" />
+            <Solid paths={AUTHZ_ART.postFront} tone="mid" crease="faint" />
+            <g className="iso-sim-lamp" data-tone={state.tones.authz}>
+              <Solid paths={AUTHZ_ART.lamp} tone="hi" crease="none" />
+            </g>
+            {state.authzNote && (
+              <text
+                className={`iso-face-text ${toneClass(state.authzNote.tone) ?? ""}`}
+                data-tone={state.authzNote.tone}
+                transform={AUTHZ_ART.noteAt}
+                fontSize={5.8}
+              >
+                {state.authzNote.text}
+              </text>
+            )}
+          </g>
+
+          <g>
+            <Solid paths={BROWSER_ART.body} tone="mid" crease="faint" />
+            <Solid paths={BROWSER_ART.bezel} tone="hi" crease="faint" />
+            <Line d={BROWSER_ART.groove} tone="faint" />
+            <Line d={BROWSER_ART.divider1} tone="faint" />
+            <Line d={BROWSER_ART.divider2} tone="faint" />
+            <Dots points={BROWSER_ART.screws} size={0.5} tone="mid" />
+            <FaceText transform={BROWSER_ART.titleAt} size={7} tone="hi">
+              {"Sam's browser"}
+            </FaceText>
+            <FaceText transform={BROWSER_ART.clockAt} size={5.8} tone="mid">
+              {`Time: ${state.clock}`}
+            </FaceText>
+            <FaceText
+              transform={BROWSER_ART.savedHeaderAt}
+              size={5.8}
+              tone="hi"
+            >
+              {state.savedHeader}
+            </FaceText>
+            {state.savedLines.map((line, i) => (
+              <text
+                key={`${i}-${line.text}`}
+                className={`iso-face-text ${toneClass(line.tone) ?? ""}`}
+                data-tone={line.tone ?? "mid"}
+                transform={BROWSER_ART.savedLinesAt[i]}
+                fontSize={5.4}
+              >
+                {line.text}
+              </text>
+            ))}
+            <FaceText
+              transform={BROWSER_ART.screenHeaderAt}
+              size={5.5}
+              tone="mid"
+            >
+              On screen
+            </FaceText>
+            <text
+              className={`iso-face-text ${toneClass(state.screen.tone) ?? ""}`}
+              data-tone={state.screen.tone}
+              transform={BROWSER_ART.screenValAt}
+              fontSize={6.2}
+            >
+              {state.screen.text}
+            </text>
+          </g>
+        </IsoSimulationStage>
+      </GuidedStage>
     </SimulationFrame>
   );
 }
