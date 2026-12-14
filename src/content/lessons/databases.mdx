@@ -1,1 +1,222 @@
-This Lesson is being written. Check back soon.
+import Simulation from "@/simulations/databases";
+
+## The problem
+
+Your shop takes an order and tells the customer it succeeded. A minute later, the server restarts. The order must still be there.
+
+Now two customers buy the last item at the same moment. The shop must not sell it to both. Staff also need to find one customer's orders without reading every order.
+
+So the shop must keep data through a restart and find it fast. It must also change data safely when many requests arrive at once.
+
+## The first idea
+
+The first idea is a file, such as `orders.json`. Each request reads the file, changes its copy, and saves the whole file again. This works for one person on a laptop. With real traffic, it fails in three ways.
+
+- **Lost changes.** Two requests read a stock count of 1. Each one sells the item and saves 0, so the shop sells one item twice.
+- **Half-written data.** The server crashes in the middle of a save. The file now holds part old data, part new.
+- **Slow search.** To find one customer's orders, the code reads every order in the file.
+
+You can build locks, crash recovery, and search structures yourself. Each one is hard to build correctly.
+
+## The idea
+
+A **database** is a program that stores data and lets other programs read and change it safely. It solves all three problems in one place: many writers at once, crash recovery, and fast search. Most databases still keep their data in files. The difference is the software that controls all access to those files.
+
+### Tables and relationships
+
+A shop has customers and orders, and one customer can place many orders. Where should the customer's name and email live? If every order holds a copy, a new email must change in hundreds of places.
+
+A **relational database** avoids these copies. It stores data in **tables**: grids of rows and columns. The `customers` table holds one row per customer, and `orders` one row per order.
+
+Each order must point to exactly one customer, and two customers can share a name. A **primary key** is a column whose value is unique for each row and never empty, such as `id`. Each order stores the `customer_id` of its buyer.
+
+What if an order stores a `customer_id` that no customer has? A **foreign key** is a rule that a column's values must match a row in another table. It makes the database reject an order for a missing customer.
+
+A report needs each order's total next to the customer's name. A **join** combines rows from two tables that match a condition, such as `orders.customer_id = customers.id`.
+
+Your code needs a way to ask for all of this. A **query** is a request to read or change data. **SQL** (Structured Query Language) is the language most relational databases use for queries.
+
+### Other ways to store data
+
+Tables suit data with a fixed shape. But a product catalog may give each product different fields. A social app may ask who connects to whom through three friendships.
+
+**NoSQL** is a shared name for databases that do not use the relational table model. Four kinds are common:
+
+- A **document database** stores each record as a document, often in JSON. A product document can hold its own list of sizes.
+- A **key-value database** stores each value under one key, such as a login session under its session ID.
+- A **wide-column database**, such as Apache Cassandra, groups rows by a key and spreads them across machines. Fast queries always give that key.
+- A **graph database** stores items as nodes and stores each connection between them directly. It answers questions such as "Who are my friends' friends?"
+
+The SQL or NoSQL label tells you little about speed or safety. MongoDB, a document database, can change many documents in one all-or-nothing step. PostgreSQL, a relational database, can store JSON. Pick a database for the queries and guarantees your app needs.
+
+### Find a row faster
+
+Suppose the shop searches its `users` table by email. With no help, the database reads every row and checks each email. This row-by-row search is a **full table scan**. With a few million rows and one match, almost all that reading is wasted.
+
+An **index** is a separate structure that points from a column's values to the rows that hold them. With an index on `email`, PostgreSQL might only walk a few levels down a search tree to find the row.
+
+An index has costs. When rows change, the database must update the index too, so writes get slower. Each index also takes disk space. And the database uses an index only when it expects that to cost less than a full table scan. On a table of 100 rows, it rarely does.
+
+### Keep a transfer together
+
+A transfer moves $30 from Ada to Ben. The database must subtract $30 from Ada and add $30 to Ben. If the server crashes between those two changes, Ada loses $30 and Ben gets nothing.
+
+A **transaction** groups several changes into one all-or-nothing unit. Your code starts it with `BEGIN` and ends it with `COMMIT`. To **commit** is to save every change in the transaction at once. A **rollback** cancels every change in a transaction. The database runs a rollback when anything fails before the transaction commits.
+
+**ACID** names four properties of a reliable transaction:
+
+- **Atomicity:** all changes apply together, or none do. After a crash, no partial result is visible.
+- **Consistency:** the data always obeys the rules you declare, such as foreign keys.
+- **Isolation:** a transaction's changes stay hidden from other transactions until it commits. The SQL standard defines four **isolation levels**, from loose to strict.
+- **Durability:** once a transaction commits, its changes survive a crash.
+
+A transaction does not check business rules, such as "Ada has enough money". It also cannot cancel an email you already sent.
+
+### Watch a search and a transfer
+
+The Simulation shows the `users` table as a cabinet of six drawers, one row per drawer. Press Play to find Maya. With **Scan rows**, the database opens each drawer in turn and reads 6 rows.
+
+Select **Use index** and press Play again. A separate small card box, the name index, glows first and points to drawer 6. The database opens only that drawer and reads 1 row. Both counts stay on screen.
+
+Now select **Crash during transfer** and press Play. Under **Without transaction**, the database saves Ada's $30 debit and crashes before it credits Ben. Select **With transaction** and play it again. Before the crash, the debit shows as pending, not saved. After the crash, both saved balances are unchanged.
+
+<Simulation />
+
+## Think of it like this
+
+Picture a library with thousands of books. A visitor asks for one book by its title. With no help, the librarian walks past every shelf and reads each spine. That is a full table scan, and it takes longer as the library grows.
+
+So the library keeps a card catalog. It holds one card per book, sorted by title, and each card names a shelf. The librarian finds the card in seconds and walks to that one shelf. The books on the shelves are the rows. The card catalog is the index, like the small card box in the Simulation.
+
+The catalog has a cost. Each new book needs a new card, filed in the right place. A second catalog, sorted by author, helps another kind of search but doubles the filing work. When the visitor wants every book on one shelf, the librarian skips the catalog and reads that shelf.
+
+## In code
+
+These examples use node-postgres (the `pg` package), a PostgreSQL library for Node.js. A **pool** keeps a few open connections that every route shares.
+
+<CodeFile name="db.ts">
+```ts
+import { Pool } from "pg";
+
+// A few open connections to PostgreSQL, shared by every route
+export const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+```
+</CodeFile>
+
+This route checks the stock and reduces it in one statement.
+
+```ts
+// Sell one item, but only if stock remains
+app.post("/products/:id/buy", async (req, res) => {
+  const result = await pool.query(
+    `UPDATE products
+     SET stock = stock - 1
+     WHERE id = $1 AND stock > 0
+     RETURNING stock`,
+    [req.params.id],
+  );
+  if (result.rowCount === 0) {
+    res.status(409).json({ error: "Sold out" });
+    return;
+  }
+  res.json({ stock: result.rows[0].stock });
+});
+```
+
+`$1` is a placeholder. The `pg` client sends the id apart from the query text, which protects against SQL injection (Lesson 15). Without `BEGIN`, PostgreSQL runs each statement as its own transaction.
+
+Suppose two buyers send this request when one item remains. PostgreSQL's default isolation level is Read Committed. Under it, if the first transaction has not finished, the second `UPDATE` waits for it. If the first commits, the second checks its `WHERE` condition again on the updated row. Stock is now 0, so the second `UPDATE` changes no row, and that buyer gets "Sold out".
+
+This route joins orders to customers for one email.
+
+```ts
+// Every order for one email, with the customer's name
+app.get("/orders", async (req, res) => {
+  const result = await pool.query(
+    `SELECT orders.id, orders.total, customers.name
+     FROM orders
+     JOIN customers ON orders.customer_id = customers.id
+     WHERE customers.email = $1`,
+    [req.query.email],
+  );
+  res.json(result.rows);
+});
+```
+
+You add the email index once, outside the route: `CREATE INDEX customers_email_idx ON customers (email);`. Run `EXPLAIN` on the query to see if PostgreSQL uses it.
+
+A transfer must use the same client (one connection) for every statement in its transaction.
+
+```ts
+const move = "UPDATE accounts SET balance = balance + $1 WHERE id = $2";
+
+app.post("/transfers", async (req, res) => {
+  const { from, to, amount } = req.body;
+  const client = await pool.connect(); // one connection for the whole transaction
+  try {
+    await client.query("BEGIN");
+    await client.query(move, [-amount, from]); // debit the sender
+    await client.query(move, [amount, to]); // credit the receiver
+    await client.query("COMMIT"); // save both changes together
+    res.json({ from, to, amount });
+  } catch (err) {
+    await client.query("ROLLBACK"); // cancel the debit as well
+    throw err;
+  } finally {
+    client.release(); // return the connection to the pool
+  }
+});
+```
+
+If any query throws, `ROLLBACK` cancels the debit.
+
+## When to use it, and when not to
+
+For most new apps with related data, start with PostgreSQL (often called Postgres). It supports SQL, transactions, and JSON. It runs as a separate server, so your team must operate it or pay for a managed service.
+
+MySQL is another client/server SQL database. InnoDB, its default storage engine, follows the ACID model, with transactions that support `COMMIT`, `ROLLBACK`, and crash recovery. Pick MySQL when your team knows it well or your tools expect it.
+
+SQLite is a library that runs inside your app and keeps a whole database in one file. It suits devices, desktop apps, tests, and low to medium traffic websites. But SQLite allows only one writer at a time. If many processes must write at the same instant, pick a client/server database.
+
+Pick a NoSQL database when its model fits your main query, such as fetching a session by its ID. If you are not sure, start with a relational database: joins let you ask new questions later.
+
+A plain file still suits small settings or a data export. Whatever you pick, take regular backups and test a restore. A transaction does not replace a backup.
+
+<InterviewCorner>
+  <Question q="How do SQL and NoSQL databases differ?">
+    SQL databases store data in tables with a fixed set of columns, and connect rows with keys and joins. NoSQL is a shared name for other models: documents, key-value pairs, wide columns, and graphs.
+
+    I pick by the queries and guarantees the app needs, not by the SQL or NoSQL label. For example, PostgreSQL can store JSON documents, and MongoDB supports transactions across many documents.
+  </Question>
+  <Question q="What is an index, and what does it cost?">
+    An index is a separate structure that points from a column's values to the matching rows. It lets the database find one row in a few steps, without a full table scan.
+
+    The cost is slower writes, because the database must also edit the index when rows change. Indexes also use disk space, so I add them only for slow queries, then confirm with `EXPLAIN`.
+  </Question>
+  <Question q="What does ACID mean? Explain it with a bank transfer.">
+    Atomicity means the debit from one account and the credit to the other both happen, or neither does. Consistency means the data still obeys its declared rules, such as "a balance never goes below zero".
+
+    Isolation hides the half-done transfer from other transactions until it commits, so no report sees missing money. Durability means that once the transfer commits, even a crash a second later cannot erase it.
+  </Question>
+  <Question q="When would you pick PostgreSQL, MySQL, or SQLite?">
+    I pick PostgreSQL for most new apps, because it supports SQL, transactions, and JSON in one server. MySQL with its default InnoDB engine also gives ACID transactions, so it suits a team that already knows it.
+
+    SQLite runs inside the app and keeps the whole database in one file, which suits devices and tests. It allows one writer at a time, so I avoid it when many processes write at once.
+  </Question>
+  <Question q="Two users buy the last item at the same moment. How do you stop a double sale?">
+    I check and reduce the stock in one `UPDATE` with the condition `WHERE stock > 0`. Under PostgreSQL's default Read Committed level, the second `UPDATE` waits for the first transaction to finish.
+
+    Then it checks the condition again on the updated row, finds stock at 0, and changes nothing. If I read the count first and write it later, both requests can see the old count.
+  </Question>
+
+  <InThirtySeconds>
+    A database stores data so many requests can read and change it safely, even through a crash. Indexes make searches fast but writes slower, and transactions keep a group of changes all-or-nothing. Pick the data model and product for your queries, your write load, and your team's skills.
+  </InThirtySeconds>
+</InterviewCorner>
+
+<GoDeeper>
+  <Resource href="https://www.youtube.com/watch?v=teMXE6hzva0" kind="video" source="Milan Jovanović on YouTube" length="16 min">How SQL Indexes Actually Work (Step-by-Step)</Resource>
+  <Resource href="https://www.postgresql.org/docs/current/tutorial-transactions.html" kind="article" source="PostgreSQL documentation" length="6 min read">Transactions</Resource>
+  <Resource href="https://www.mongodb.com/resources/basics/databases/types" kind="article" source="MongoDB" length="12 min read">What Are the Different Types of Databases?</Resource>
+  <Resource href="https://www.sqlite.org/whentouse.html" kind="article" source="SQLite documentation" length="10 min read">Appropriate Uses For SQLite</Resource>
+</GoDeeper>

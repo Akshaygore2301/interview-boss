@@ -3,7 +3,7 @@ id: T26
 title: L07 Databases - content
 type: dependent
 depends_on: [T15]
-status: todo
+status: in_review
 review: human
 ---
 
