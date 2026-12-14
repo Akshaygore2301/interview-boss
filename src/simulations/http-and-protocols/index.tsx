@@ -1,6 +1,11 @@
 import { useMemo, useRef, useState } from "react";
 import { iso, type Point3 } from "@/components/analogy/iso/iso-kit";
-import { Dots, FaceText, Line, Solid } from "@/components/analogy/iso/react/draw";
+import {
+  Dots,
+  FaceText,
+  Line,
+  Solid,
+} from "@/components/analogy/iso/react/draw";
 import { BreakItButton, OptionGroup } from "@/components/simulation/controls";
 import {
   IsoSimulationStage,
@@ -12,7 +17,10 @@ import {
   useStageCamera,
   useStepAnimation,
 } from "@/components/simulation/IsoSimulationStage";
-import { SimulationFrame } from "@/components/simulation/SimulationFrame";
+import {
+  SimulationFrame,
+  type Focus,
+} from "@/components/simulation/SimulationFrame";
 import {
   StoryPanel,
   type ItemState,
@@ -56,6 +64,7 @@ import {
   WIFI_ART,
   WIFI_X,
 } from "./geometry";
+import styles from "./summary.module.css";
 
 type LinkId = "browser-wifi" | "wifi-server" | "wifi-eavesdropper";
 const ACROSS: LinkId[] = ["browser-wifi", "wifi-server"];
@@ -73,11 +82,46 @@ const FRAME_GAP = 0.1;
 /** One round trip from New York to London over fibre, as the Lesson uses. */
 const RTT_MS = 56;
 
+type Version = "1.1" | "2" | "3";
+
+/**
+ * Round trips to load the page over one connection, by HTTP version: setting
+ * up the connection and TLS, fetching the HTML, then fetching the three files.
+ * The meter, every total and the run comparison come from here.
+ */
+const VERSIONS: Record<
+  Version,
+  { setup: number; html: number; files: number }
+> = {
+  "1.1": { setup: 2, html: 1, files: 3 },
+  "2": { setup: 2, html: 1, files: 1 },
+  "3": { setup: 1, html: 1, files: 1 },
+};
+
+function totalTrips(version: Version) {
+  const { setup, html, files } = VERSIONS[version];
+  return setup + html + files;
+}
+
+const tripsText = (n: number) => `${n} round ${n === 1 ? "trip" : "trips"}`;
+
+/** One finished run, e.g. "HTTP/2: setup 2 + HTML 1 + files 1 = 4 round trips, 224 ms". */
+function runResult(version: Version) {
+  const { setup, html, files } = VERSIONS[version];
+  const total = totalTrips(version);
+  return `HTTP/${version}: setup ${setup} + HTML ${html} + files ${files} = ${tripsText(total)}, ${total * RTT_MS} ms`;
+}
+
 const SERVER_IP = "203.0.113.10";
 const BROWSER_IP = "192.168.1.5";
 const CIPHERS = "AES-128-GCM, AES-256-GCM, ChaCha20";
+/** What the eavesdropper copies once TLS is on, and the short form a puck can carry. */
+const SCRAMBLED = "a9f3 8c1d e402";
+const SCRAMBLED_LABEL = "a9f3 8c1d";
+/** TLS hides the contents, not the metadata. */
+const TLS_SEES =
+  "Encrypted bytes. It still sees the IP addresses, the site name, timing and sizes.";
 
-const PAGE_FILES = ["index.html", "app.css", "app.js", "logo.png"] as const;
 const SUB_FILES = [
   { name: "app.css", short: "css" },
   { name: "app.js", short: "js" },
@@ -132,6 +176,10 @@ interface Camera {
 interface State {
   camera?: Camera;
   story: StoryData;
+  /** The focal label: what this step changes, readable without the stage. */
+  focus: Focus;
+  /** Round trips finished so far. Only the normal visit counts them. */
+  trips?: number;
   pucks: PuckSlot[];
   tapPuck?: PuckPhase;
   activeLinks: LinkId[];
@@ -146,7 +194,6 @@ interface State {
   eavesScreen: EavesScreenState;
 }
 
-type Version = "1.1" | "2" | "3";
 type Transport = "tcp" | "quic" | "udp";
 type Broken = "none" | "drop" | "no-tls";
 type Story =
@@ -161,8 +208,8 @@ type Story =
 const PAGE_CHAPTERS = ["Connect", "Secure", "Request", "Fetch files"];
 const QUIC_CHAPTERS = ["Connect + secure", "Request", "Fetch files"];
 const DROP_CHAPTERS = ["Lose", "Notice", "Recover"];
-const UDP_CHAPTERS = ["Lose", "Notice"];
-const PLAIN_CHAPTERS = ["Log in", "Sniff", "Reply"];
+const UDP_CHAPTERS = ["Lose", "No recovery"];
+const PLAIN_CHAPTERS = ["Send", "Read", "Reply", "With TLS"];
 
 const CHAPTERS: Record<Story, string[]> = {
   http1: PAGE_CHAPTERS,
@@ -172,6 +219,12 @@ const CHAPTERS: Record<Story, string[]> = {
   "drop-quic": DROP_CHAPTERS,
   "drop-udp": UDP_CHAPTERS,
   "no-tls": PLAIN_CHAPTERS,
+};
+
+const TITLES: Record<Broken, string> = {
+  none: "Open example.com over HTTPS",
+  "no-tls": "Compare a login with and without TLS",
+  drop: "Follow a missing packet",
 };
 
 /** The whole track, slightly closer: both ends stay in view while packets travel. */
@@ -223,6 +276,13 @@ const roundTrips = (n: number): StoryMeter => ({
   detail: `≈ ${n * RTT_MS} ms`,
 });
 
+/** The panel's data for a step, with the meter worked out from the round-trip count. */
+function panelStory(state: State): StoryData {
+  return state.trips === undefined
+    ? state.story
+    : { ...state.story, meter: roundTrips(state.trips) };
+}
+
 const noWire = (): StoryCard => ({
   kind: "rows",
   title: "On the wire",
@@ -257,11 +317,12 @@ const quicConnection = (handshake: ItemState, http: ItemState) =>
     ["HTTP request", http],
   ]);
 
-const pageFiles = (states: ItemState[]) =>
-  checklist(
-    "Page files",
-    PAGE_FILES.map((name, i) => [name, states[i] ?? "idle"]),
-  );
+/** The page's files as the browser knows them: the other three appear once the HTML lists them. */
+function pageFiles(html: ItemState, files?: readonly ItemState[]): StoryCard {
+  const items: [string, ItemState][] = [["index.html", html]];
+  if (files) SUB_FILES.forEach(({ name }, i) => items.push([name, files[i]]));
+  return checklist("Page files", items);
+}
 
 const sees = (text: string, tone?: Tone): StoryCard => ({
   kind: "text",
@@ -278,6 +339,39 @@ const screenOf = (line1: string, line2: string): EavesScreenState => ({
   fallbackLine1: line1,
   fallbackLine2: line2,
 });
+
+type Cell = [string, string];
+
+/** A focal label: one heading and exactly three cells. */
+function focusOf(
+  heading: string,
+  cells: [Cell, Cell, Cell],
+  parallel = false,
+): Focus {
+  return { heading, cells, parallel };
+}
+
+/** One message from one end to the other. */
+const flow = (heading: string, from: "Browser" | "Server", message: string) =>
+  focusOf(heading, [
+    ["From", from],
+    ["Message", message],
+    ["To", from === "Browser" ? "Server" : "Browser"],
+  ]);
+
+type FileState = "Waiting" | "In transit" | "Received";
+
+/** The three files the HTML lists, each keeping its own cell. */
+const filesFocus = (heading: string, states: readonly FileState[]) =>
+  focusOf(
+    heading,
+    [
+      [SUB_FILES[0].name, states[0]],
+      [SUB_FILES[1].name, states[1]],
+      [SUB_FILES[2].name, states[2]],
+    ],
+    true,
+  );
 
 /** Carry everything that stays put into the next step; moving things start fresh. */
 function settleState(prev: State): State {
@@ -323,18 +417,26 @@ function settleState(prev: State): State {
   };
 }
 
+type StepSpec = Omit<Step<State>, "state"> & { focus: Focus };
+
 function storyFrom(caption: string, ready: State) {
   const steps: Step<State>[] = [{ caption, state: ready }];
+  /** Adds a step: what stays put carries over, then `change` sets what is new. */
   const add = (
-    step: Omit<Step<State>, "state">,
+    { focus, ...step }: StepSpec,
     change: (state: State) => void,
   ) => {
     const next = settleState(steps[steps.length - 1].state);
+    next.focus = focus;
     change(next);
     steps.push({ ...step, state: next });
   };
   return { steps, add };
 }
+
+type Add = ReturnType<typeof storyFrom>["add"];
+/** The panel's Connection card once the handshakes are done, with the HTTP request in a given state. */
+type ConnectionCard = (http: ItemState) => StoryCard;
 
 /** One message from one end to the other on the center lane. */
 function send(s: State, label: string, path: Point3[], tone: Tone = "active") {
@@ -399,14 +501,25 @@ function pageReady(version: Version): State {
   return {
     story: {
       chapter: -1,
-      meter: roundTrips(0),
       cards: [
         noWire(),
-        quic ? quicConnection("idle", "idle") : tcpConnection("idle", "idle", "idle"),
-        pageFiles([]),
+        quic
+          ? quicConnection("idle", "idle")
+          : tcpConnection("idle", "idle", "idle"),
+        pageFiles("idle"),
         sees("Listening on the Wi-Fi"),
       ],
     },
+    focus: focusOf(
+      `What makes the page wait over HTTP/${version}?`,
+      [
+        ["Browser", "Opens example.com"],
+        ["Café Wi-Fi", "Eavesdropper listening"],
+        ["Server", "Waiting"],
+      ],
+      true,
+    ),
+    trips: 0,
     pucks: emptyPucks(),
     activeLinks: [],
     browserTone: "neutral",
@@ -417,26 +530,228 @@ function pageReady(version: Version): State {
   };
 }
 
-const SCRAMBLED = "a9f3 8c1d e402";
+const readyCaption = (version: Version) =>
+  `You open https://example.com on café Wi-Fi, using HTTP/${version}. Press Play to watch the browser and server connect.`;
+
+/** GET /, then index.html: the first encrypted request and its reply. */
+function addRequest(
+  add: Add,
+  version: Version,
+  chapter: number,
+  connection: ConnectionCard,
+  request: [string, string][],
+) {
+  const { setup, html } = VERSIONS[version];
+  add(
+    {
+      caption:
+        "The browser sends the first encrypted request, GET /. The eavesdropper copies it but cannot read it.",
+      duration: TRIP,
+      tone: "active",
+      focus: focusOf("The browser and server can read the request", [
+        ["Browser", "GET /"],
+        ["Eavesdropper", "Encrypted bytes"],
+        ["Server", "GET /"],
+      ]),
+    },
+    (s) => {
+      s.story = {
+        chapter,
+        cards: [
+          wire(request),
+          connection("active"),
+          pageFiles("active"),
+          sees(TLS_SEES, "success"),
+        ],
+      };
+      s.camera = TRACK_CAM;
+      send(s, "GET /", TO_SERVER);
+      tap(s, SCRAMBLED_LABEL, SCRAMBLED, "Cannot read the request");
+      s.activeLinks = TAPPED;
+    },
+  );
+  add(
+    {
+      caption:
+        "The server sends index.html. The HTML lists three more files that the page needs.",
+      duration: TRIP,
+      tone: "success",
+      focus: flow("The server sends the HTML", "Server", "index.html"),
+    },
+    (s) => {
+      s.story = {
+        chapter,
+        cards: [
+          wire([
+            ["Reply", "200 OK"],
+            ["Body", "index.html"],
+          ]),
+          connection("active"),
+          pageFiles("active"),
+          sees(TLS_SEES, "success"),
+        ],
+      };
+      // The reply arrives in this step, so the count goes up here.
+      s.trips = setup + html;
+      s.camera = TRACK_CAM;
+      send(s, "index.html", TO_BROWSER, "success");
+      s.activeLinks = TAPPED;
+    },
+  );
+}
+
+/** HTTP/1.1: one request at a time, so each file waits for the one before it. */
+function addFilesInTurn(add: Add, chapter: number, connection: ConnectionCard) {
+  const { setup, html, files } = VERSIONS["1.1"];
+  const captions = [
+    "One HTTP/1.1 connection carries one request at a time. The browser sends GET /app.css and waits for the reply.",
+    "The browser sends GET /app.js only after app.css arrives. Each file adds one round trip.",
+    `Then the browser sends GET /logo.png. In this example, the files cost ${tripsText(files)}, one after another.`,
+  ];
+  SUB_FILES.forEach((file, i) => {
+    const before = (n: number) => n < i;
+    add(
+      {
+        caption: captions[i],
+        duration: 2 * TRIP,
+        tone: "active",
+        focus: filesFocus(
+          "The browser fetches one file at a time",
+          SUB_FILES.map((_, n) =>
+            before(n) ? "Received" : n === i ? "In transit" : "Waiting",
+          ),
+        ),
+      },
+      (s) => {
+        s.story = {
+          chapter,
+          cards: [
+            wire([
+              ["Request", `GET /${file.name}`],
+              ["Reply", "200 OK"],
+              [
+                "Waiting",
+                SUB_FILES.slice(i + 1)
+                  .map((f) => f.name)
+                  .join(", ") || "nothing",
+              ],
+            ]),
+            connection("active"),
+            pageFiles(
+              "done",
+              SUB_FILES.map((_, n) =>
+                before(n) ? "done" : n === i ? "active" : "idle",
+              ),
+            ),
+            sees(TLS_SEES, "success"),
+          ],
+        };
+        // Each reply arrives within its own step: one more round trip per file.
+        s.trips = setup + html + i + 1;
+        s.camera = TRACK_CAM;
+        askAndAnswer(s, `GET /${file.name}`, file.name);
+        s.activeLinks = TAPPED;
+      },
+    );
+  });
+}
+
+/** HTTP/2 and HTTP/3: three streams share one connection and one round trip. */
+function addFilesTogether(
+  add: Add,
+  version: "2" | "3",
+  chapter: number,
+  connection: ConnectionCard,
+  caption: string,
+  streams: readonly [number, number, number],
+) {
+  add(
+    {
+      caption,
+      duration: MULTIPLEX_TRIPS * TRIP,
+      tone: "active",
+      focus: filesFocus("Three streams use one connection", [
+        "In transit",
+        "In transit",
+        "In transit",
+      ]),
+    },
+    (s) => {
+      s.story = {
+        chapter,
+        cards: [
+          wire([
+            ...SUB_FILES.map(({ name }, i): [string, string] => [
+              `Stream ${streams[i]}`,
+              `GET /${name}`,
+            ]),
+            ["Replies", `frames ${[...streams, ...streams].join(", ")}`],
+          ]),
+          connection("active"),
+          pageFiles("done", ["active", "active", "active"]),
+          sees(TLS_SEES, "success"),
+        ],
+      };
+      // Every reply arrives within this step.
+      s.trips = totalTrips(version);
+      s.camera = TRACK_CAM;
+      multiplex(s, streams);
+      s.activeLinks = TAPPED;
+    },
+  );
+}
+
+/** The page is ready: the total for this one-connection example. */
+function addPageReady(
+  add: Add,
+  version: Version,
+  chapter: number,
+  connection: ConnectionCard,
+) {
+  const total = totalTrips(version);
+  add(
+    {
+      caption: `The page is ready after ${tripsText(total)} in this example. Pick another HTTP version to compare.`,
+      duration: 400,
+      tone: "success",
+      focus: filesFocus(
+        `The page is ready after ${tripsText(total)} in this example`,
+        ["Received", "Received", "Received"],
+      ),
+    },
+    (s) => {
+      s.story = {
+        chapter,
+        cards: [
+          noWire(),
+          connection("done"),
+          pageFiles("done", ["done", "done", "done"]),
+          sees(TLS_SEES, "success"),
+        ],
+      };
+      s.trips = total;
+      s.browserTone = "success";
+    },
+  );
+}
 
 /** The normal visit over HTTP/1.1 or HTTP/2: TCP handshake, TLS handshake, then HTTP. */
 function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
-  const { steps, add } = storyFrom(
-    `You open https://example.com on café Wi-Fi. First your browser and the server must set up a connection. Press Play to watch, using HTTP/${version}.`,
-    pageReady(version),
-  );
+  const { steps, add } = storyFrom(readyCaption(version), pageReady(version));
+  const connection: ConnectionCard = (http) =>
+    tcpConnection("done", "done", http);
 
   add(
     {
       caption:
-        "The TCP handshake starts. The browser sends SYN: I want to talk, and I will number my bytes starting from here.",
+        "The browser sends SYN to open a TCP connection. SYN says where the browser's byte numbers start.",
       duration: TRIP,
       tone: "active",
+      focus: flow("The browser opens a TCP connection", "Browser", "SYN"),
     },
     (s) => {
       s.story = {
         chapter: 0,
-        meter: roundTrips(0),
         cards: [
           wire([
             ["Message", "SYN"],
@@ -445,7 +760,7 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
             ["Seq", "1000"],
           ]),
           tcpConnection("active", "idle", "idle"),
-          pageFiles([]),
+          pageFiles("idle"),
           sees(`SYN from ${BROWSER_IP} to ${SERVER_IP}, port 443`),
         ],
       };
@@ -457,14 +772,15 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
   );
   add(
     {
-      caption: "The server replies SYN-ACK: got your number, and here is mine.",
+      caption:
+        "The server answers with SYN-ACK and its own byte number. One round trip is now complete.",
       duration: TRIP,
       tone: "active",
+      focus: flow("The reply completes one round trip", "Server", "SYN-ACK"),
     },
     (s) => {
       s.story = {
         chapter: 0,
-        meter: roundTrips(0),
         cards: [
           wire([
             ["Message", "SYN-ACK"],
@@ -473,10 +789,12 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
             ["Ack", "1001"],
           ]),
           tcpConnection("active", "idle", "idle"),
-          pageFiles([]),
+          pageFiles("idle"),
           sees(`SYN-ACK from ${SERVER_IP}`),
         ],
       };
+      // TCP's own round trip, the first of the setup trips: the reply arrives in this step.
+      s.trips = 1;
       s.camera = TRACK_CAM;
       send(s, "SYN-ACK", TO_BROWSER);
       s.activeLinks = TAPPED;
@@ -485,14 +803,14 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
   add(
     {
       caption:
-        "The browser sends ACK: got yours. Both sides know the other is there, so the connection is open.",
+        "The browser sends ACK. Both sides know each other's byte numbers, so the TCP connection is open.",
       duration: TRIP,
       tone: "success",
+      focus: flow("The TCP connection is open", "Browser", "ACK"),
     },
     (s) => {
       s.story = {
         chapter: 0,
-        meter: roundTrips(1),
         cards: [
           wire([
             ["Message", "ACK"],
@@ -501,27 +819,35 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
             ["Ack", "5001"],
           ]),
           tcpConnection("active", "idle", "idle"),
-          pageFiles([]),
+          pageFiles("idle"),
           sees(`A connection to ${SERVER_IP} is open`),
         ],
       };
       s.camera = TRACK_CAM;
       send(s, "ACK", TO_SERVER);
-      s.connectionNote = { text: "TCP connection open", tone: "success", at: 1 };
+      s.connectionNote = {
+        text: "TCP connection open",
+        tone: "success",
+        at: 1,
+      };
       s.activeLinks = TAPPED;
     },
   );
   add(
     {
       caption:
-        "Now the TLS handshake. The browser says hello, lists the encryption methods it supports, and sends its key share. The hello names the site in plain text.",
+        "The browser starts TLS with a hello and its key share. The hello shows the site name in plain text.",
       duration: TRIP,
       tone: "active",
+      focus: flow(
+        "The browser starts the TLS handshake",
+        "Browser",
+        "Hello + key share",
+      ),
     },
     (s) => {
       s.story = {
         chapter: 1,
-        meter: roundTrips(1),
         cards: [
           wire([
             ["Message", "ClientHello"],
@@ -530,7 +856,7 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
             ["Site", "example.com"],
           ]),
           tcpConnection("done", "active", "idle"),
-          pageFiles([]),
+          pageFiles("idle"),
           sees("Site name in the hello: example.com"),
         ],
       };
@@ -543,14 +869,18 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
   add(
     {
       caption:
-        "The server picks AES-128-GCM and sends its key share, its certificate and Finished. Both sides now hold the same secret, so the eavesdropper sees only scrambled bytes.",
+        "The server sends its key share and certificate. Both sides can now calculate the same secret key.",
       duration: TRIP,
       tone: "success",
+      focus: flow(
+        "Both sides now have the same key",
+        "Server",
+        "Certificate + key share",
+      ),
     },
     (s) => {
       s.story = {
         chapter: 1,
-        meter: roundTrips(1),
         cards: [
           wire([
             ["Message", "ServerHello"],
@@ -560,188 +890,77 @@ function tcpPageStory(version: "1.1" | "2"): Step<State>[] {
             ["Then", "Finished"],
           ]),
           tcpConnection("done", "active", "idle"),
-          pageFiles([]),
-          sees(`${SCRAMBLED}… scrambled from here on`, "success"),
+          pageFiles("idle"),
+          sees(`${SCRAMBLED}… encrypted from here on`, "success"),
         ],
       };
+      // The TLS reply arrives in this step, which ends the setup trips.
+      s.trips = VERSIONS[version].setup;
       s.camera = TRACK_CAM;
       send(s, "Hello + cert", TO_BROWSER);
       s.securityNote = { text: "Encrypted with TLS", tone: "success", at: 1 };
       s.eavesScreen = {
         ...s.eavesScreen,
         line1: SCRAMBLED,
-        line2: "Sees only scrambled bytes",
+        line2: "Cannot read the contents",
         revealAt: 1,
       };
       s.activeLinks = TAPPED;
     },
   );
-  add(
-    {
-      caption:
-        "The browser checks the certificate and sends Finished, then GET /. The server answers 200 OK with the page's HTML. HTTPS hides what you send, not which site you visit.",
-      duration: 2 * TRIP,
-      tone: "active",
-    },
-    (s) => {
-      s.story = {
-        chapter: 2,
-        meter: roundTrips(2),
-        cards: [
-          wire(
-            version === "2"
-              ? [
-                  ["Stream", "1"],
-                  ["Request", "Finished, GET /"],
-                  ["Reply", "200 OK + HTML"],
-                ]
-              : [
-                  ["Request", "Finished, GET / HTTP/1.1"],
-                  ["Host", "example.com"],
-                  ["Reply", "200 OK + HTML"],
-                ],
-          ),
-          tcpConnection("done", "done", "active"),
-          pageFiles(["active"]),
-          sees("Scrambled bytes only", "success"),
-        ],
-      };
-      s.camera = TRACK_CAM;
-      askAndAnswer(s, "GET /", "200 OK");
-      s.activeLinks = TAPPED;
-    },
-  );
 
+  addRequest(
+    add,
+    version,
+    2,
+    connection,
+    version === "2"
+      ? [
+          ["Stream", "1"],
+          ["Request", "Finished, GET /"],
+        ]
+      : [
+          ["Request", "Finished, GET / HTTP/1.1"],
+          ["Host", "example.com"],
+        ],
+  );
   if (version === "1.1") {
-    const captions = [
-      "The HTML needs three more files. One HTTP/1.1 connection carries one request at a time, so the browser asks for app.css and waits.",
-      "The browser asks for app.js only after app.css arrives.",
-      "Then logo.png, after one more wait. Three files took three round trips, one after another.",
-    ];
-    SUB_FILES.forEach((file, i) => {
-      add({ caption: captions[i], duration: 2 * TRIP, tone: "active" }, (s) => {
-        s.story = {
-          chapter: 3,
-          meter: roundTrips(3 + i),
-          cards: [
-            wire([
-              ["Request", `GET /${file.name}`],
-              ["Reply", "200 OK"],
-              [
-                "Waiting",
-                SUB_FILES.slice(i + 1)
-                  .map((f) => f.name)
-                  .join(", ") || "nothing",
-              ],
-            ]),
-            tcpConnection("done", "done", "active"),
-            pageFiles(
-              PAGE_FILES.map((_, n) =>
-                n <= i ? "done" : n === i + 1 ? "active" : "idle",
-              ),
-            ),
-            sees("Scrambled bytes only", "success"),
-          ],
-        };
-        s.camera = TRACK_CAM;
-        askAndAnswer(s, `GET /${file.name}`, file.name);
-        s.activeLinks = TAPPED;
-      });
-    });
-    add(
-      {
-        caption:
-          "The page is ready after 6 round trips, about 336 ms from New York to London. HTTP/2 needs 4 and HTTP/3 needs 3. Browsers open up to six connections per site to work around this.",
-        duration: 400,
-        tone: "success",
-      },
-      (s) => {
-        s.story = {
-          chapter: 3,
-          meter: roundTrips(6),
-          cards: [
-            noWire(),
-            tcpConnection("done", "done", "done"),
-            pageFiles(["done", "done", "done", "done"]),
-            sees("Scrambled bytes only", "success"),
-          ],
-        };
-        s.browserTone = "success";
-      },
+    addFilesInTurn(add, 3, connection);
+  } else {
+    addFilesTogether(
+      add,
+      version,
+      3,
+      connection,
+      "HTTP/2 sends the three requests together, each on its own stream. The server mixes pieces of the three replies on one connection.",
+      [3, 5, 7],
     );
-    return steps;
   }
-
-  add(
-    {
-      caption:
-        "The HTML needs three more files. HTTP/2 tags each request with a stream number and sends all three at once. The replies come back as mixed frames on the same connection. This is multiplexing.",
-      duration: MULTIPLEX_TRIPS * TRIP,
-      tone: "active",
-    },
-    (s) => {
-      s.story = {
-        chapter: 3,
-        meter: roundTrips(3),
-        cards: [
-          wire([
-            ["Stream 3", "GET /app.css"],
-            ["Stream 5", "GET /app.js"],
-            ["Stream 7", "GET /logo.png"],
-            ["Replies", "frames 3, 5, 7, 3, 5, 7"],
-          ]),
-          tcpConnection("done", "done", "active"),
-          pageFiles(["done", "active", "active", "active"]),
-          sees("Scrambled bytes only", "success"),
-        ],
-      };
-      s.camera = TRACK_CAM;
-      multiplex(s, [3, 5, 7]);
-      s.activeLinks = TAPPED;
-    },
-  );
-  add(
-    {
-      caption:
-        "The page is ready after 4 round trips, about 224 ms from New York to London. HTTP/1.1 needs 6 and HTTP/3 needs 3. One connection and one set of handshakes did it all.",
-      duration: 400,
-      tone: "success",
-    },
-    (s) => {
-      s.story = {
-        chapter: 3,
-        meter: roundTrips(4),
-        cards: [
-          noWire(),
-          tcpConnection("done", "done", "done"),
-          pageFiles(["done", "done", "done", "done"]),
-          sees("Scrambled bytes only", "success"),
-        ],
-      };
-      s.browserTone = "success";
-    },
-  );
+  addPageReady(add, version, 3, connection);
   return steps;
 }
 
 /** The normal visit over HTTP/3: one QUIC handshake sets up the connection and TLS together. */
 function quicPageStory(): Step<State>[] {
-  const { steps, add } = storyFrom(
-    "You open https://example.com on café Wi-Fi. First your browser and the server must set up a connection. Press Play to watch, using HTTP/3.",
-    pageReady("3"),
-  );
+  const { steps, add } = storyFrom(readyCaption("3"), pageReady("3"));
+  const connection: ConnectionCard = (http) => quicConnection("done", http);
+  const { setup } = VERSIONS["3"];
 
   add(
     {
       caption:
-        "HTTP/3 runs on QUIC, over UDP, so there is no TCP handshake. The browser's first packet carries the TLS hello and its key share.",
+        "HTTP/3 runs on QUIC, over UDP, with no TCP handshake. The first packet carries the TLS hello and key share.",
       duration: TRIP,
       tone: "active",
+      focus: flow(
+        "One handshake connects and starts TLS",
+        "Browser",
+        "Hello + key share",
+      ),
     },
     (s) => {
       s.story = {
         chapter: 0,
-        meter: roundTrips(0),
         cards: [
           wire([
             ["Message", "Initial (ClientHello)"],
@@ -751,7 +970,7 @@ function quicPageStory(): Step<State>[] {
             ["Site", "example.com"],
           ]),
           quicConnection("active", "idle"),
-          pageFiles([]),
+          pageFiles("idle"),
           sees(`QUIC to ${SERVER_IP}:443, site name example.com`),
         ],
       };
@@ -763,15 +982,18 @@ function quicPageStory(): Step<State>[] {
   );
   add(
     {
-      caption:
-        "The server sends its key share, certificate and Finished. Connection and encryption are ready after one round trip, not two.",
+      caption: `The server sends its key share and certificate. Connection and encryption are ready after ${tripsText(setup)}, not ${VERSIONS["2"].setup}.`,
       duration: TRIP,
       tone: "success",
+      focus: flow(
+        "Connection and keys are ready together",
+        "Server",
+        "Certificate + key share",
+      ),
     },
     (s) => {
       s.story = {
         chapter: 0,
-        meter: roundTrips(0),
         cards: [
           wire([
             ["Message", "Handshake"],
@@ -781,13 +1003,19 @@ function quicPageStory(): Step<State>[] {
             ["Then", "Finished"],
           ]),
           quicConnection("active", "idle"),
-          pageFiles([]),
-          sees(`${SCRAMBLED}… scrambled from here on`, "success"),
+          pageFiles("idle"),
+          sees(`${SCRAMBLED}… encrypted from here on`, "success"),
         ],
       };
+      // The reply arrives in this step, which ends the setup trips.
+      s.trips = setup;
       s.camera = TRACK_CAM;
       send(s, "Hello + cert", TO_BROWSER);
-      s.connectionNote = { text: "QUIC connection open", tone: "success", at: 1 };
+      s.connectionNote = {
+        text: "QUIC connection open",
+        tone: "success",
+        at: 1,
+      };
       s.securityNote = {
         text: "Encrypted with TLS 1.3",
         tone: "success",
@@ -796,88 +1024,26 @@ function quicPageStory(): Step<State>[] {
       s.eavesScreen = {
         ...s.eavesScreen,
         line1: SCRAMBLED,
-        line2: "Sees only scrambled bytes",
+        line2: "Cannot read the contents",
         revealAt: 1,
       };
       s.activeLinks = TAPPED;
     },
   );
-  add(
-    {
-      caption:
-        "The browser sends Finished, then GET / on stream 0. The server answers 200 OK with the HTML. HTTPS hides what you send, not which site you visit.",
-      duration: 2 * TRIP,
-      tone: "active",
-    },
-    (s) => {
-      s.story = {
-        chapter: 1,
-        meter: roundTrips(1),
-        cards: [
-          wire([
-            ["Stream", "0"],
-            ["Request", "Finished, GET /"],
-            ["Reply", "200 OK + HTML"],
-          ]),
-          quicConnection("done", "active"),
-          pageFiles(["active"]),
-          sees("Scrambled bytes only", "success"),
-        ],
-      };
-      s.camera = TRACK_CAM;
-      askAndAnswer(s, "GET /", "200 OK");
-      s.activeLinks = TAPPED;
-    },
+
+  addRequest(add, "3", 1, connection, [
+    ["Stream", "0"],
+    ["Request", "Finished, GET /"],
+  ]);
+  addFilesTogether(
+    add,
+    "3",
+    2,
+    connection,
+    "HTTP/3 also sends the three requests together, each on its own QUIC stream. The replies use one connection.",
+    [4, 8, 12],
   );
-  add(
-    {
-      caption:
-        "The HTML needs three more files. HTTP/3 sends all three at once, each on its own QUIC stream, like HTTP/2.",
-      duration: MULTIPLEX_TRIPS * TRIP,
-      tone: "active",
-    },
-    (s) => {
-      s.story = {
-        chapter: 2,
-        meter: roundTrips(2),
-        cards: [
-          wire([
-            ["Stream 4", "GET /app.css"],
-            ["Stream 8", "GET /app.js"],
-            ["Stream 12", "GET /logo.png"],
-            ["Replies", "frames 4, 8, 12, 4, 8, 12"],
-          ]),
-          quicConnection("done", "active"),
-          pageFiles(["done", "active", "active", "active"]),
-          sees("Scrambled bytes only", "success"),
-        ],
-      };
-      s.camera = TRACK_CAM;
-      multiplex(s, [4, 8, 12]);
-      s.activeLinks = TAPPED;
-    },
-  );
-  add(
-    {
-      caption:
-        "The page is ready after 3 round trips, about 168 ms from New York to London. HTTP/2 needs 4 and HTTP/1.1 needs 6. QUIC saved a round trip by joining the connection and TLS handshakes.",
-      duration: 400,
-      tone: "success",
-    },
-    (s) => {
-      s.story = {
-        chapter: 2,
-        meter: roundTrips(3),
-        cards: [
-          noWire(),
-          quicConnection("done", "done"),
-          pageFiles(["done", "done", "done", "done"]),
-          sees("Scrambled bytes only", "success"),
-        ],
-      };
-      s.browserTone = "success";
-    },
-  );
+  addPageReady(add, "3", 2, connection);
   return steps;
 }
 
@@ -897,10 +1063,70 @@ function packets(
   return checklist("Packets at the browser", items);
 }
 
+/**
+ * Received and available stay apart, and packet 2 keeps the middle cell in
+ * every step, as on the Ready label.
+ */
+const dropFocus = (
+  heading: string,
+  received: string,
+  packet2: string,
+  available: string,
+) =>
+  focusOf(
+    heading,
+    [
+      ["Received", received],
+      ["Packet 2, app.js", packet2],
+      ["Available to the page", available],
+    ],
+    true,
+  );
+
+const DROP_READY: Record<Transport, string> = {
+  tcp: "The server sends app.css, app.js and logo.png over TCP, in packets 1, 2 and 3. Press Play, and the café router drops packet 2.",
+  quic: "The server sends app.css, app.js and logo.png over QUIC, each on its own stream. Press Play, and the café router drops packet 2.",
+  udp: "The server sends app.css, app.js and logo.png over plain UDP, with no acknowledgements. Press Play, and the café router drops packet 2.",
+};
+
+const DROP_CONNECTION: Record<Transport, TimedNote> = {
+  tcp: { text: "TCP connection open", tone: "success", at: 0 },
+  quic: { text: "QUIC connection open", tone: "success", at: 0 },
+  udp: { text: "UDP: no connection", tone: "neutral", at: 0 },
+};
+
+/** What each transport does when packet 3 arrives without packet 2. */
+const DROP_LOSE: Record<
+  Transport,
+  { caption: string; heading: string; available: string; note: string }
+> = {
+  tcp: {
+    caption:
+      "The café router drops packet 2. TCP holds packet 3, because it gives bytes to the page in order.",
+    heading: "TCP holds packet 3 until packet 2 arrives",
+    available: "app.css",
+    note: "Gave app.css. Holding logo.png",
+  },
+  quic: {
+    caption:
+      "The café router drops packet 2. QUIC gives logo.png to the page, because logo.png has its own stream.",
+    heading: "QUIC gives logo.png to the page",
+    available: "app.css, logo.png",
+    note: "Gave app.css and logo.png",
+  },
+  udp: {
+    caption:
+      "The café router drops packet 2. UDP gives app.css and logo.png to the page as they arrive.",
+    heading: "UDP gives packets 1 and 3 to the page",
+    available: "app.css, logo.png",
+    note: "Gave app.css and logo.png",
+  },
+};
+
 /** Break it: one of three numbered packets is lost on the way. */
 function dropStory(transport: Transport): Step<State>[] {
   const tcp = transport === "tcp";
-  const quic = transport === "quic";
+  const lose = DROP_LOSE[transport];
   const ready: State = {
     pucks: emptyPucks().map((slot, i) =>
       i < 3
@@ -923,22 +1149,20 @@ function dropStory(transport: Transport): Step<State>[] {
       chapter: -1,
       cards: [noWire(), packets(["idle", "idle", "idle"])],
     },
-    connectionNote: tcp
-      ? { text: "TCP connection open", tone: "success", at: 0 }
-      : quic
-        ? { text: "QUIC connection open", tone: "success", at: 0 }
-        : { text: "UDP: no connection", tone: "neutral", at: 0 },
+    focus: focusOf(
+      "What if packet 2 goes missing?",
+      [
+        ["Packet 1", "app.css"],
+        ["Packet 2", "app.js"],
+        ["Packet 3", "logo.png"],
+      ],
+      true,
+    ),
+    connectionNote: DROP_CONNECTION[transport],
     eavesScreen: screenOf("BYPASSED", "Inactive in drop test"),
   };
 
-  const { steps, add } = storyFrom(
-    tcp
-      ? "A TCP connection is open. The server sends app.css, app.js and logo.png in packets 1, 2 and 3. One will get lost. Press Play."
-      : quic
-        ? "Now the same three packets go over QUIC, as in HTTP/3. Each file travels on its own stream. One packet will get lost. Press Play."
-        : "Now the same three packets go over plain UDP: no connection and no acknowledgements. One will get lost. Press Play.",
-    ready,
-  );
+  const { steps, add } = storyFrom(DROP_READY[transport], ready);
 
   // Every packet moves at one speed, so the train keeps its spacing.
   const travel = pathLength(dockToDock(0)) / PACKET_SPEED;
@@ -948,13 +1172,18 @@ function dropStory(transport: Transport): Step<State>[] {
   const share = (ms: number) => ms / sending;
   const lostAt = share(STAGGER + fall);
 
+  // The step ends as packet 3 lands, so the pause falls on the moment it explains.
   add(
     {
-      caption: !tcp && !quic
-        ? "The server sends packets 1, 2 and 3 straight away. Packet 2 is dropped at the café router."
-        : "The server sends packets 1, 2 and 3. Packet 2 is dropped at the café router, which happens when a network is busy or the signal is weak.",
+      caption: lose.caption,
       duration: sending,
       tone: "failure",
+      focus: dropFocus(
+        lose.heading,
+        "Packets 1 and 3",
+        "Lost at the café router",
+        lose.available,
+      ),
     },
     (s) => {
       s.story = {
@@ -968,20 +1197,40 @@ function dropStory(transport: Transport): Step<State>[] {
             ],
             "failure",
           ),
-          packets(["active", "active", "active"]),
+          tcp
+            ? packets(
+                ["done", "failed", "held"],
+                ["available", "lost", "received, held"],
+              )
+            : packets(
+                ["done", "failed", "done"],
+                ["available", "lost", "available"],
+              ),
         ],
       };
       s.camera = TRACK_CAM;
       for (const i of [0, 2] as const) {
+        const label = String(i + 1);
+        const path = dockToDock(i);
+        const arrive = share(i * STAGGER + travel);
         s.pucks[i].parked = undefined;
         s.pucks[i].phases = [
           {
-            label: String(i + 1),
+            label,
             tone: "active",
-            path: dockToDock(i),
-            span: [share(i * STAGGER), share(i * STAGGER + travel)],
+            path,
+            span: [share(i * STAGGER), arrive],
             stayAtEnd: true,
             linear: true,
+          },
+          // On arrival the packet shows what the browser does with it:
+          // green when the page has it, grey while TCP holds it.
+          {
+            label,
+            tone: tcp && i === 2 ? "neutral" : "success",
+            path: [path[path.length - 1]],
+            span: [arrive, arrive],
+            stayAtEnd: true,
           },
         ];
       }
@@ -997,24 +1246,28 @@ function dropStory(transport: Transport): Step<State>[] {
         },
       ];
       s.dropAlert = { text: "Packet 2 dropped here", at: lostAt };
+      s.browserNote = {
+        text: lose.note,
+        tone: tcp ? "active" : "success",
+        at: 1,
+      };
       s.activeLinks = ACROSS;
     },
   );
 
-  const delivered = (s: State, slots: number[]) => {
-    for (const i of slots) {
-      const parked = s.pucks[i].parked;
-      if (parked) parked.tone = "success";
-    }
-  };
-
-  if (!tcp && !quic) {
+  if (transport === "udp") {
     add(
       {
         caption:
-          "The browser has 1 and 3, but not 2. UDP tells no one, so 2 never comes back. A video call can live with that. A web page cannot.",
+          "Plain UDP has no automatic recovery, so nothing sends packet 2 again. The page never gets app.js.",
         duration: 400,
         tone: "failure",
+        focus: dropFocus(
+          "Nothing sends packet 2 again",
+          "Packets 1 and 3",
+          "Lost for good",
+          lose.available,
+        ),
       },
       (s) => {
         s.story = {
@@ -1024,16 +1277,22 @@ function dropStory(transport: Transport): Step<State>[] {
               [
                 ["Browser", "has 1 and 3"],
                 ["Missing", "packet 2"],
-                ["Resend", "nobody asks"],
+                ["Sent again", "never"],
               ],
               "failure",
             ),
-            packets(["done", "failed", "done"], [undefined, "lost for good"]),
+            packets(
+              ["done", "failed", "done"],
+              ["available", "lost for good", "available"],
+            ),
           ],
         };
         s.camera = BROWSER_CAM;
-        delivered(s, [0, 2]);
-        s.browserNote = { text: "Has 1 and 3, never 2", tone: "failure", at: 0 };
+        s.browserNote = {
+          text: "Has 1 and 3, never 2",
+          tone: "failure",
+          at: 0,
+        };
         s.browserTone = "failure";
       },
     );
@@ -1044,9 +1303,15 @@ function dropStory(transport: Transport): Step<State>[] {
     add(
       {
         caption:
-          "The browser gives packet 1 to the page but holds 3, because TCP delivers bytes in order. Its acknowledgement, ACK 2, says: next I need packet 2.",
+          "The browser sends ACK 2. It tells the server that packet 2 is the next one it needs.",
         duration: TRIP,
         tone: "active",
+        focus: dropFocus(
+          "The browser sends ACK 2",
+          "Packets 1 and 3",
+          "Missing, ACK 2 sent",
+          lose.available,
+        ),
       },
       (s) => {
         s.story = {
@@ -1057,18 +1322,13 @@ function dropStory(transport: Transport): Step<State>[] {
               ["Means", "next I need packet 2"],
               ["Held", "packet 3, logo.png"],
             ]),
-            packets(["done", "failed", "held"], [undefined, "lost", "waiting for 2"]),
+            packets(
+              ["done", "failed", "held"],
+              ["available", "lost", "received, held"],
+            ),
           ],
         };
         s.camera = TRACK_CAM;
-        delivered(s, [0]);
-        const held = s.pucks[2].parked;
-        if (held) held.tone = "neutral";
-        s.browserNote = {
-          text: "Gave app.css. Holding logo.png",
-          tone: "active",
-          at: 0,
-        };
         s.pucks[1].phases = [
           { label: "ACK 2", tone: "active", path: TO_SERVER, span: [0, 1] },
         ];
@@ -1079,9 +1339,15 @@ function dropStory(transport: Transport): Step<State>[] {
     add(
       {
         caption:
-          "QUIC delivers each stream on its own, so logo.png goes to the page at once. The browser's ACK lists what arrived: 1 and 3, not 2.",
+          "The browser's ACK reports packets 1 and 3 only. The server learns that packet 2 is missing.",
         duration: TRIP,
         tone: "active",
+        focus: dropFocus(
+          "The browser reports packets 1 and 3",
+          "Packets 1 and 3",
+          "Missing from the ACK",
+          lose.available,
+        ),
       },
       (s) => {
         s.story = {
@@ -1092,16 +1358,13 @@ function dropStory(transport: Transport): Step<State>[] {
               ["Got", "packets 1 and 3"],
               ["Missing", "packet 2"],
             ]),
-            packets(["done", "failed", "done"], [undefined, "lost"]),
+            packets(
+              ["done", "failed", "done"],
+              ["available", "lost", "available"],
+            ),
           ],
         };
         s.camera = TRACK_CAM;
-        delivered(s, [0, 2]);
-        s.browserNote = {
-          text: "Gave app.css and logo.png",
-          tone: "success",
-          at: 0,
-        };
         s.pucks[1].phases = [
           { label: "ACK 1, 3", tone: "active", path: TO_SERVER, span: [0, 1] },
         ];
@@ -1110,14 +1373,31 @@ function dropStory(transport: Transport): Step<State>[] {
     );
   }
 
-  const resend = [lanePt(SERVER_PORT_X), lanePt(WIFI_X), lanePt(BROWSER_DOCK_X)];
+  const resend = [
+    lanePt(SERVER_PORT_X),
+    lanePt(WIFI_X),
+    lanePt(BROWSER_DOCK_X),
+  ];
   add(
     {
       caption: tcp
-        ? "The server sees ACK 2 and sends packet 2 again. This time it gets through."
-        : "The server sends the app.js data again, in a new packet 4. QUIC never reuses a packet number.",
+        ? "The server reads ACK 2 and sends packet 2 again."
+        : "The server sends the app.js data again in a new packet, number 4. QUIC never uses a packet number twice.",
       duration: TRIP,
       tone: "active",
+      focus: tcp
+        ? dropFocus(
+            "The server sends packet 2 again",
+            "Packets 1 and 3",
+            "Sent again",
+            lose.available,
+          )
+        : dropFocus(
+            "The server sends app.js in packet 4",
+            "Packets 1 and 3",
+            "Sent again in packet 4",
+            lose.available,
+          ),
     },
     (s) => {
       s.story = {
@@ -1128,14 +1408,21 @@ function dropStory(transport: Transport): Step<State>[] {
                 ["Resent", "packet 2, app.js"],
                 ["Why", "ACK 2 asked for it"],
               ]),
-              packets(["done", "active", "held"], [undefined, "resent", "waiting for 2"]),
+              packets(
+                ["done", "active", "held"],
+                ["available", "sent again", "received, held"],
+              ),
             ]
           : [
               wire([
                 ["Resent", "app.js data"],
                 ["In", "new packet 4"],
               ]),
-              packets(["done", "failed", "done"], [undefined, "resent as 4"], "active"),
+              packets(
+                ["done", "failed", "done"],
+                ["available", "sent again as 4", "available"],
+                "active",
+              ),
             ],
       };
       s.camera = TRACK_CAM;
@@ -1155,10 +1442,23 @@ function dropStory(transport: Transport): Step<State>[] {
   add(
     {
       caption: tcp
-        ? "Packet 2 is here, so TCP hands 2 and 3 to the page together. logo.png waited for a packet it did not need. That wait is head-of-line blocking, and on HTTP/2 it stalls every stream."
-        : "Packet 4 brings app.js, and only app.js waited for it. logo.png never waited. HTTP/3 has no head-of-line blocking between streams.",
+        ? "Packet 2 arrives, so TCP gives app.js and logo.png to the page. This delay for logo.png is head-of-line blocking."
+        : "Packet 4 brings app.js, and only app.js waited. QUIC streams do not block each other.",
       duration: 400,
       tone: "success",
+      focus: tcp
+        ? dropFocus(
+            "All three files are available",
+            "Packets 1, 2 and 3",
+            "Received",
+            "All three files",
+          )
+        : dropFocus(
+            "All three files are available",
+            "Packets 1, 3 and 4",
+            "Replaced by packet 4",
+            "All three files",
+          ),
     },
     (s) => {
       s.story = {
@@ -1166,12 +1466,21 @@ function dropStory(transport: Transport): Step<State>[] {
         cards: [
           noWire(),
           tcp
-            ? packets(["done", "done", "done"], [undefined, "resent", "waited for 2"])
-            : packets(["done", "failed", "done"], [undefined, "resent as 4"], "done"),
+            ? packets(
+                ["done", "done", "done"],
+                ["available", "available", "waited for 2"],
+              )
+            : packets(
+                ["done", "failed", "done"],
+                ["available", "sent again as 4", "available"],
+                "done",
+              ),
         ],
       };
       s.camera = BROWSER_CAM;
-      delivered(s, [0, 1, 2]);
+      for (const slot of s.pucks.slice(0, 3)) {
+        if (slot.parked) slot.parked.tone = "success";
+      }
       s.browserNote = {
         text: tcp ? "Gave app.js and logo.png" : "Gave app.js too",
         tone: "success",
@@ -1183,7 +1492,19 @@ function dropStory(transport: Transport): Step<State>[] {
   return steps;
 }
 
-/** Break it: the site uses plain HTTP, so the password travels as text. */
+/** The eavesdropper's view, the same on every step: what it reads without TLS, and with it. */
+const plainFocus = (heading: string) =>
+  focusOf(
+    heading,
+    [
+      ["Without TLS, it reads", "The request and the password"],
+      ["With TLS, it still sees", "IP addresses, site name, timing, sizes"],
+      ["With TLS, it cannot read", "The request or the password"],
+    ],
+    true,
+  );
+
+/** Break it: the site uses plain HTTP, so the password travels as text. Then the same login with TLS. */
 function plainStory(): Step<State>[] {
   const ready: State = {
     pucks: emptyPucks(),
@@ -1200,22 +1521,24 @@ function plainStory(): Step<State>[] {
         sees("Listening on the Wi-Fi"),
       ],
     },
+    focus: plainFocus("What can the eavesdropper read?"),
     connectionNote: { text: "TCP connection open", tone: "success", at: 0 },
     securityNote: { text: "Not encrypted: no TLS", tone: "failure", at: 0 },
     eavesScreen: screenOf("SNIFFING...", "Plain HTTP wire tap"),
   };
 
   const { steps, add } = storyFrom(
-    "This time the site uses plain http://, so there is no TLS. Someone on the café Wi-Fi is watching. Press Play to log in.",
+    "The login uses plain http://, so it has no TLS. Press Play to watch the eavesdropper on the café Wi-Fi.",
     ready,
   );
 
   add(
     {
       caption:
-        "You log in. The browser sends a POST request with your password. As it passes the café router, the eavesdropper copies it.",
+        "The browser sends POST /login with the password. The eavesdropper copies it at the café router.",
       duration: TRIP,
       tone: "active",
+      focus: plainFocus("The eavesdropper copies the login"),
     },
     (s) => {
       s.story = {
@@ -1244,9 +1567,10 @@ function plainStory(): Step<State>[] {
   add(
     {
       caption:
-        "Without TLS, the request is plain text. The eavesdropper reads your password, hunter2, straight off the copy.",
+        "Without TLS, the request is plain text. The eavesdropper reads the password, hunter2.",
       duration: 400,
       tone: "failure",
+      focus: plainFocus("Without TLS, the eavesdropper reads the password"),
     },
     (s) => {
       s.story = {
@@ -1275,9 +1599,12 @@ function plainStory(): Step<State>[] {
   add(
     {
       caption:
-        "The server answers 200 OK and you are logged in. Nothing looked wrong on your screen. With TLS, the copy would be scrambled bytes.",
+        "The server sends 200 OK, and the login works. The browser shows no warning.",
       duration: TRIP,
       tone: "failure",
+      focus: plainFocus(
+        "The login works, but the eavesdropper has the password",
+      ),
     },
     (s) => {
       s.story = {
@@ -1295,6 +1622,39 @@ function plainStory(): Step<State>[] {
       send(s, "200 OK", TO_BROWSER, "success");
       s.browserNote = { text: "Logged in", tone: "success", at: 1 };
       s.activeLinks = ACROSS;
+    },
+  );
+  add(
+    {
+      caption:
+        "The same login with TLS: the eavesdropper still sees the IP addresses, site name, timing and sizes. It cannot read the request or password.",
+      duration: TRIP,
+      tone: "success",
+      focus: plainFocus("With TLS, the eavesdropper cannot read the login"),
+    },
+    (s) => {
+      s.story = {
+        chapter: 3,
+        cards: [
+          wire([
+            ["Message", "POST /login"],
+            ["Body", "encrypted"],
+            ["Encrypted", "yes, with TLS"],
+          ]),
+          tcpConnection("done", "done", "active"),
+          sees(
+            `${BROWSER_IP} to ${SERVER_IP}, site name example.com, timing and sizes. Not the password.`,
+            "success",
+          ),
+        ],
+      };
+      s.camera = TRACK_CAM;
+      s.securityNote = { text: "Encrypted with TLS", tone: "success", at: 0 };
+      s.eavesdropperTone = "neutral";
+      s.eavesScreen = { ...s.eavesScreen, tone: "neutral" };
+      send(s, "POST /login", TO_SERVER);
+      tap(s, SCRAMBLED_LABEL, "Site: example.com", "Cannot read the password");
+      s.activeLinks = TAPPED;
     },
   );
   return steps;
@@ -1432,7 +1792,6 @@ const WIFI_BRIDGE_BODY = (
   </g>
 );
 
-
 function updatePuckEl(
   el: SVGGElement | null | undefined,
   labelEl: SVGTextElement | null | undefined,
@@ -1551,14 +1910,51 @@ function storyFor(
   return version === "3" ? "http3" : version === "2" ? "http2" : "http1";
 }
 
+/** This run's result and the last finished one, side by side, for the normal visit. */
+function RunSummary({
+  version,
+  previous,
+  finished,
+}: {
+  version: Version;
+  previous?: Version;
+  finished: boolean;
+}) {
+  return (
+    <>
+      <p className={styles.note}>
+        In this one-connection example, every round trip takes {RTT_MS} ms.
+      </p>
+      <dl className={styles.runs}>
+        {previous && previous !== version && (
+          <div>
+            <dt>Previous run</dt>
+            <dd>{runResult(previous)}</dd>
+          </div>
+        )}
+        {/* Keeps its line while the run plays, so nothing below moves when the result appears. */}
+        <div
+          data-pending={finished ? undefined : ""}
+          aria-hidden={finished ? undefined : true}
+        >
+          <dt>This run</dt>
+          <dd>{runResult(version)}</dd>
+        </div>
+      </dl>
+    </>
+  );
+}
+
 export default function HttpAndProtocols() {
   const [version, setVersion] = useState<Version>("1.1");
   const [broken, setBroken] = useState<Broken>("none");
   const [transport, setTransport] = useState<Transport>("tcp");
+  /** The last normal visit played to the end, kept when the learner picks another version. */
+  const [previousRun, setPreviousRun] = useState<Version>();
 
   const story = storyFor(broken, transport, version);
   const steps = useMemo(() => buildSteps(story), [story]);
-  const stories = useMemo(() => steps.map((s) => s.state.story), [steps]);
+  const panels = useMemo(() => steps.map((s) => panelStory(s.state)), [steps]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
 
@@ -1576,7 +1972,11 @@ export default function HttpAndProtocols() {
   const eavesFallbackRef = useRef<SVGGElement | null>(null);
 
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
-  const { cameraRef, look } = useStageCamera(VIEW_W, VIEW_H, durationSeconds === 0);
+  const { cameraRef, look } = useStageCamera(
+    VIEW_W,
+    VIEW_H,
+    durationSeconds === 0,
+  );
   const stepKey = `${story}:${sim.index}`;
 
   useStepAnimation(stepKey, durationSeconds, (progress) => {
@@ -1641,6 +2041,9 @@ export default function HttpAndProtocols() {
   // The HTTP version shapes only the normal visit, so choosing one leaves
   // any "Break it" scenario.
   const chooseVersion = (next: Version) => {
+    if (broken === "none" && sim.atEnd && next !== version) {
+      setPreviousRun(version);
+    }
     setVersion(next);
     setBroken("none");
   };
@@ -1652,7 +2055,20 @@ export default function HttpAndProtocols() {
   return (
     <SimulationFrame
       sim={sim}
-      title="Open example.com over HTTPS"
+      title={TITLES[broken]}
+      chapter={CHAPTERS[story][state.story.chapter]}
+      meter={state.trips === undefined ? undefined : tripsText(state.trips)}
+      focus={(i) => steps[i].state.focus}
+      summary={
+        broken === "none" ? (
+          <RunSummary
+            version={version}
+            previous={previousRun}
+            finished={sim.atEnd}
+          />
+        ) : undefined
+      }
+      detailsLabel="Protocol details"
       options={
         <OptionGroup
           label="HTTP version"
@@ -1697,8 +2113,8 @@ export default function HttpAndProtocols() {
       panel={
         <StoryPanel
           chapters={CHAPTERS[story]}
-          story={state.story}
-          all={stories}
+          story={panels[sim.index]}
+          all={panels}
           runKey={stepKey}
         />
       }
@@ -1753,24 +2169,27 @@ export default function HttpAndProtocols() {
           <Line d={TRACK_ART.rightCenterFlow} tone="blue" flow />
         ) : null}
 
-        {TRAPDOOR_BASE}
-        <g ref={dropLampRef} className="iso-sim-lamp" data-tone="neutral">
-          <Solid paths={TRAPDOOR_ART.lamp} tone="mid" crease="none" />
-        </g>
+        {/* The drop slot matters only when a packet is dropped. */}
+        <g className={broken === "drop" ? "iso-sim-live" : "iso-sim-dim"}>
+          {TRAPDOOR_BASE}
+          <g ref={dropLampRef} className="iso-sim-lamp" data-tone="neutral">
+            <Solid paths={TRAPDOOR_ART.lamp} tone="mid" crease="none" />
+          </g>
 
-        {/* Drop alert readout plate right beside the trapdoor slot */}
-        <g ref={dropNoteRef} opacity="0">
-          <Solid paths={TRAPDOOR_ART.notePlate} tone="lo" crease="none" />
-          <Line d={TRAPDOOR_ART.noteOutline} tone="red" />
-          <text
-            className="iso-face-text iso-sim-text"
-            data-tone="failure"
-            transform={TRAPDOOR_ART.noteMatrix}
-            fontSize={3.2}
-            textAnchor="middle"
-          >
-            {state.dropAlert?.text ?? ""}
-          </text>
+          {/* Drop alert readout plate right beside the trapdoor slot */}
+          <g ref={dropNoteRef} opacity="0">
+            <Solid paths={TRAPDOOR_ART.notePlate} tone="lo" crease="none" />
+            <Line d={TRAPDOOR_ART.noteOutline} tone="red" />
+            <text
+              className="iso-face-text iso-sim-text"
+              data-tone="failure"
+              transform={TRAPDOOR_ART.noteMatrix}
+              fontSize={3.2}
+              textAnchor="middle"
+            >
+              {state.dropAlert?.text ?? ""}
+            </text>
+          </g>
         </g>
 
         {/* Physical tap-clamp wire connecting Wi-Fi bridge to Eavesdropper */}
@@ -1792,7 +2211,10 @@ export default function HttpAndProtocols() {
           <Line d={BROWSER_ART.groove} tone="lo" />
           <Line d={BROWSER_ART.vents} tone="faint" />
           <Dots points={BROWSER_ART.screws} size={0.45} tone="mid" />
-          <g className="iso-sim-lamp" data-tone={state.browserTone}>
+          <g
+            className="iso-sim-lamp"
+            data-tone={leftActive ? "active" : state.browserTone}
+          >
             <Solid paths={BROWSER_ART.lamp} tone="mid" crease="none" />
           </g>
           <FaceText

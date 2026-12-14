@@ -3,7 +3,7 @@ id: T54
 title: L02 HTTP and protocols - guided simulation
 type: dependent
 depends_on: [T52]
-status: todo
+status: in_review
 review: human
 ---
 
