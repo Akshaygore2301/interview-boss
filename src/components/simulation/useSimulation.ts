@@ -30,7 +30,7 @@ function readingTime(caption: string) {
 }
 
 /**
- * Playback for a Simulation: a list of steps walked by Play, Step and Reset.
+ * Playback for a Simulation: a list of steps walked by Play, Previous, Step and Reset.
  * Pass a new `steps` array (from useMemo) to load a new scenario; it starts
  * again from the first step.
  */
@@ -88,6 +88,13 @@ export function useSimulation<S>(steps: Step<S>[]) {
     setIndex((i) => Math.min(i + 1, last));
   }, [last]);
 
+  /** Jumps back to the end of the previous step; movement never plays in reverse. */
+  const previous = useCallback(() => {
+    setPlaying(false);
+    setInstant(true);
+    setIndex((i) => Math.max(Math.min(i, last) - 1, 0));
+  }, [last]);
+
   const reset = useCallback(() => {
     setPlaying(false);
     setInstant(true);
@@ -121,6 +128,7 @@ export function useSimulation<S>(steps: Step<S>[]) {
     play,
     pause,
     next,
+    previous,
     reset,
     move,
     fade,

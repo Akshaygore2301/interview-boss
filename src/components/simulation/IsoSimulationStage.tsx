@@ -121,23 +121,23 @@ export function useStepAnimation(
 }
 
 /**
- * A stage camera: pass `svgRef` to IsoSimulationStage, then call `look` from
- * the animation frame with a flat point and zoom, or `null` for the whole
- * bench. The viewBox eases toward it and stays inside the drawing. The loop
- * runs only while the view is still moving.
+ * A stage camera: pass `cameraRef` to IsoSimulationStage, then call `look`
+ * from the animation frame with a flat point and zoom, or `null` for the whole
+ * bench. A transform on the stage's content eases toward it and keeps the view
+ * inside the drawing. The loop runs only while the view is still moving.
+ * Pass `snap` while a step has no movement time (reduced motion, Reset,
+ * Previous, a new scenario) so the view jumps instead of panning back.
  */
-export function useStageCamera(
-  width: number,
-  height: number,
-  reduceMotion: boolean,
-) {
-  const svgRef = React.useRef<SVGSVGElement>(null);
+export function useStageCamera(width: number, height: number, snap: boolean) {
+  const cameraRef = React.useRef<SVGGElement>(null);
   const target = React.useRef({ x: 0, y: 0, w: width, h: height });
   const view = React.useRef({ x: 0, y: 0, w: width, h: height });
   const raf = React.useRef(0);
-  const reduce = React.useRef(reduceMotion);
-  React.useEffect(() => {
-    reduce.current = reduceMotion;
+  const jump = React.useRef(snap);
+  // A layout effect runs before every step animation effect, so `look` always
+  // sees this render's value.
+  React.useLayoutEffect(() => {
+    jump.current = snap;
   });
 
   React.useEffect(() => () => cancelAnimationFrame(raf.current), []);
@@ -168,8 +168,8 @@ export function useStageCamera(
 
       let last = performance.now();
       const tick = (now: number) => {
-        const svg = svgRef.current;
-        if (!svg) {
+        const group = cameraRef.current;
+        if (!group) {
           raf.current = 0;
           return;
         }
@@ -177,7 +177,7 @@ export function useStageCamera(
         last = now;
         const t = target.current;
         const v = view.current;
-        const k = reduce.current ? 1 : 1 - Math.exp(-dt * 3.5);
+        const k = jump.current ? 1 : 1 - Math.exp(-dt * 3.5);
         v.x += (t.x - v.x) * k;
         v.y += (t.y - v.y) * k;
         v.w += (t.w - v.w) * k;
@@ -188,9 +188,10 @@ export function useStageCamera(
           Math.abs(t.w - v.w) < 0.05 &&
           Math.abs(t.h - v.h) < 0.05;
         if (settled) Object.assign(v, t);
-        svg.setAttribute(
-          "viewBox",
-          `${v.x.toFixed(2)} ${v.y.toFixed(2)} ${v.w.toFixed(2)} ${v.h.toFixed(2)}`,
+        const scale = width / v.w;
+        group.setAttribute(
+          "transform",
+          `matrix(${scale.toFixed(4)} 0 0 ${scale.toFixed(4)} ${(-v.x * scale).toFixed(2)} ${(-v.y * scale).toFixed(2)})`,
         );
         raf.current = settled ? 0 : requestAnimationFrame(tick);
       };
@@ -199,35 +200,34 @@ export function useStageCamera(
     [width, height],
   );
 
-  return { svgRef, look };
+  return { cameraRef, look };
 }
 
 export function IsoSimulationStage({
   width = 900,
   height = 420,
   label,
-  svgRef,
+  cameraRef,
   children,
 }: {
   width?: number;
   height?: number;
   label: string;
-  /** Pass a ref to drive the viewBox (camera pan and zoom); the svg then clips to it. */
-  svgRef?: React.Ref<SVGSVGElement>;
+  /** The `cameraRef` from useStageCamera, to pan and zoom; the svg then clips to the view. */
+  cameraRef?: React.Ref<SVGGElement>;
   children: React.ReactNode;
 }) {
   return (
     <div className="iso iso-sim-stage" data-theme="light">
       <svg
-        ref={svgRef}
         className="iso-svg"
-        style={svgRef ? { overflow: "hidden" } : undefined}
+        style={cameraRef ? { overflow: "hidden" } : undefined}
         viewBox={`0 0 ${width} ${height}`}
         role="img"
         aria-label={label}
         focusable="false"
       >
-        {children}
+        {cameraRef ? <g ref={cameraRef}>{children}</g> : children}
       </svg>
     </div>
   );

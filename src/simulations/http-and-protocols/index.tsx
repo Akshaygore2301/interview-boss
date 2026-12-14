@@ -1561,7 +1561,6 @@ export default function HttpAndProtocols() {
   const stories = useMemo(() => steps.map((s) => s.state.story), [steps]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
-  const { svgRef, look } = useStageCamera(VIEW_W, VIEW_H, sim.reduceMotion);
 
   const puckRefs = useRef<(SVGGElement | null)[]>([]);
   const labelRefs = useRef<(SVGTextElement | null)[]>([]);
@@ -1577,6 +1576,7 @@ export default function HttpAndProtocols() {
   const eavesFallbackRef = useRef<SVGGElement | null>(null);
 
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
+  const { cameraRef, look } = useStageCamera(VIEW_W, VIEW_H, durationSeconds === 0);
   const stepKey = `${story}:${sim.index}`;
 
   useStepAnimation(stepKey, durationSeconds, (progress) => {
@@ -1704,7 +1704,7 @@ export default function HttpAndProtocols() {
       }
     >
       <IsoSimulationStage
-        svgRef={svgRef}
+        cameraRef={cameraRef}
         width={VIEW_W}
         height={VIEW_H}
         label="Protocol test bench: a browser, a café Wi-Fi router with an eavesdropper tapping it, and the example.com server, joined by one connection lane"

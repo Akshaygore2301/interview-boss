@@ -788,8 +788,8 @@ export default function HowTheInternetWorks() {
   const piece0Ref = useRef<SVGGElement>(null);
   const piece1Ref = useRef<SVGGElement>(null);
   const piece2Ref = useRef<SVGGElement>(null);
-  const { svgRef, look } = useStageCamera(WIDTH, HEIGHT, sim.reduceMotion);
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
+  const { cameraRef, look } = useStageCamera(WIDTH, HEIGHT, durationSeconds === 0);
   const stepKey = `${visit}-${broken}-${sim.index}`;
 
   useStepAnimation(stepKey, durationSeconds, (raw) => {
@@ -895,7 +895,7 @@ export default function HowTheInternetWorks() {
       }
     >
       <IsoSimulationStage
-        svgRef={svgRef}
+        cameraRef={cameraRef}
         width={WIDTH}
         height={HEIGHT}
         label="Network Switching Bench isometric simulation showing how a browser request travels from your laptop through DNS and routers to example.com"

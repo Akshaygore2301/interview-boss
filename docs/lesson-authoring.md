@@ -88,7 +88,8 @@ Node.js + Express in TypeScript. Show the smallest snippet that makes the point 
 A Simulation lives in `src/simulations/<slug>/index.tsx` (one default export, a client component). Build it on the shared framework in `src/components/simulation/`:
 
 - `useSimulation(steps)` runs playback. Each step has a `caption`, the `state` the stage draws, an optional `duration` (ms at 1× for its movement) and an optional `tone` (`active`, `success`, `failure`).
-- `SimulationFrame` gives the title, stage, caption, control bar and "Break it" row. `BreakItButton` and `OptionGroup` are the only controls.
+- `SimulationFrame` gives the title, stage, caption, control bar (Play, Previous, Step, Reset, speed) and "Break it" row. `BreakItButton` and `OptionGroup` are the only controls.
+- Optional `SimulationFrame` props: `focus` (the focal label for each step index: a heading and three cells), `chapter` (shown before the step count), `meter` (a running total such as "3 round trips"), `summary` (a short result under the controls) and `detailsLabel` (names the collapsed row that holds `panel` when `focus` is set).
 - `Stage` (960 wide, your height) and the primitives `SimNode`, `SimLink`, `SimPacket`, `SimLabel` draw the scene. Pass them `sim.move` and `sim.fade` so speed and reduced motion work.
 
 Rules:
@@ -101,6 +102,7 @@ Rules:
 - **Colours come from tokens only**, through the primitives or a CSS module next to the Simulation. No hex values in `.tsx` files.
 - **Motion rules** (Emil Kowalski's skills in `.claude/skills/`): travel uses `sim.move` (ease-in-out), appearing and state changes use `sim.fade` (ease-out) or a CSS `transition` on a named property (never `transition: all`, never `ease-in`). Any CSS movement you add needs a `prefers-reduced-motion` variant that keeps opacity and drops movement. Hover styles go inside `@media (hover: hover) and (pointer: fine)`.
 - **Text in the stage** is 12 or 13 units (it renders at that many px on desktop). The stage scrolls sideways below 600px rather than shrinking.
+- **Focal label** (`focus`): one heading per step that names the change, and three cells that pair each colour on the stage with a word ("Waiting for address", "Received"). Give the active path full contrast and dim the rest with `iso-sim-live` and `iso-sim-dim`. Below 600px the focal label, caption and controls stay together and the stage becomes an optional full map, so the label must explain the step without the stage. Protocol fields and other supporting detail go in `panel`.
 - Check your Simulation against the ten standards in `.claude/skills/review-animations/SKILL.md` (that skill is user-invocable only, so check by hand) and fix what you find.
 
 ## Analogy figures
