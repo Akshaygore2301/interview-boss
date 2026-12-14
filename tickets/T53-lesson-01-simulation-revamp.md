@@ -3,7 +3,7 @@ id: T53
 title: L01 How the internet works - guided simulation
 type: dependent
 depends_on: [T52]
-status: todo
+status: in_review
 review: human
 ---
 
