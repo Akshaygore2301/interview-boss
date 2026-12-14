@@ -815,17 +815,17 @@ export default function AuthenticationAndAuthorization() {
   const steps = useMemo(() => buildSteps(mode, broken), [mode, broken]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
-  const durationSec = typeof move.duration === "number" ? move.duration : 0;
-  const { cameraRef, look } = useStageCamera(
+  const { svgRef, look, inspect } = useStageCamera(
     WIDTH,
     HEIGHT,
-    durationSec === 0,
+    sim.reduceMotion,
     8,
   );
   const session = mode === "session";
 
   const view = accessView(state, session);
   const puckRefs = useRef<Record<string, SVGGElement | null>>({});
+  const durationSec = typeof move.duration === "number" ? move.duration : 0;
   const stepKey = `${mode}:${broken}:${sim.index}`;
 
   useStepAnimation(stepKey, durationSec, (progress) => {
@@ -883,7 +883,8 @@ export default function AuthenticationAndAuthorization() {
   return (
     <SimulationFrame
       sim={sim}
-      focus={(i) => accessView(steps[i].state, session).focus}
+      inspect={inspect}
+      focus={view.focus}
       chapter={session ? "Session cookie" : "JWT"}
       meter={state.clock}
       panel={<StepDetails rows={view.rows} />}
@@ -930,7 +931,7 @@ export default function AuthenticationAndAuthorization() {
         activity={view.activity}
       >
         <IsoSimulationStage
-          cameraRef={cameraRef}
+          svgRef={svgRef}
           width={WIDTH}
           height={HEIGHT}
           label="An isometric identity and access gate bench showing Sam's browser, login station, session store or secret key, authentication gate, authorization gate, and books vault."

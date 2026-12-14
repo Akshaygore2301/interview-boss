@@ -50,10 +50,10 @@ Every Lesson follows the same first-principles arc:
 ## Simulations
 
 - Interactive, never autoplay. The learner triggers events ("Send request", "Add a cache") and watches the effect.
-- One shared control bar: Play/Pause, Previous, Step, Reset, speed. Previous jumps back to the end of the last step; movement never plays in reverse. Reset keeps the scenario choices; changing a scenario returns to Ready.
+- One shared control bar: First step, Previous, Play/Pause, Step, Last step, Reset, speed (0.25× to 2×) and a step timeline that jumps to any step. Previous and every jump land on the end of a step; movement never plays in reverse. Reset keeps the scenario choices; changing a scenario returns to Ready.
 - A plain-language caption for each step ("Your laptop asks the DNS server: where is google.com?").
 - A Simulation can add a focal label: one heading and three cells per step (usually who sends, what happens, who receives), so a paused step explains itself without movement. Supporting detail then sits in a collapsed row under the controls.
-- Below 600px, a Simulation with a focal label keeps the label, caption and controls together, and its stage becomes an optional full map that scrolls sideways. Without one, the stage scrolls sideways.
+- A Simulation can let the learner zoom the stage: double-click or double-tap to zoom in, drag or use the arrow keys to pan, and the zoom buttons to step in, out or back to the automatic view. A zoomable stage shrinks to fit narrow screens; any other stage scrolls sideways below 600px.
 - At least one "break it" control per Simulation (drop a packet, kill a server).
 - Pauses when scrolled off screen; goes still under reduced motion; works with touch.
 - Motion follows Emil Kowalski's skills (`emilkowalski/skills`): ease-out, animate only transform and opacity, UI transitions under 300ms, no `transition: all`. Every Simulation is reviewed with the `review-animations` skill.

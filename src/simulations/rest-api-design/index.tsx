@@ -796,6 +796,12 @@ export default function RestApiDesign() {
 
   const sim = useSimulation(steps);
   const { state, move } = sim;
+  const { svgRef, look, inspect } = useStageCamera(
+    VIEW_W,
+    VIEW_H,
+    sim.reduceMotion,
+    8,
+  );
   const building = scenario === "builder";
   const client = CLIENTS[scenario];
 
@@ -806,12 +812,6 @@ export default function RestApiDesign() {
   const responseRef = useRef<HTMLSpanElement>(null);
 
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
-  const { cameraRef, look } = useStageCamera(
-    VIEW_W,
-    VIEW_H,
-    durationSeconds === 0,
-    8,
-  );
   const stepKey = `${scenario}:${method}:${path}:${sim.index}`;
 
   const reqAPacket = state.packets.find((p) => p.slot === "reqA");
@@ -951,7 +951,8 @@ export default function RestApiDesign() {
   return (
     <SimulationFrame
       sim={sim}
-      focus={(i) => catalogueFocus(steps[i].state, scenario)}
+      inspect={inspect}
+      focus={catalogueFocus(state, scenario)}
       chapter={reply ? "Response" : !state.wireActive ? "Catalogue" : "Request"}
       meter={reply}
       detailsLabel="Request, response and catalogue"
@@ -1027,7 +1028,7 @@ export default function RestApiDesign() {
           </div>
         </div>
         <IsoSimulationStage
-          cameraRef={cameraRef}
+          svgRef={svgRef}
           width={VIEW_W}
           height={VIEW_H}
           label="The library app sends a request through the method gate. The catalogue returns the response on the lower track."

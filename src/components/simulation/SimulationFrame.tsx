@@ -1,20 +1,31 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { Icon } from "@/components/Icon";
 import { Wide } from "@/components/shell/Wide";
-import { OptionGroup } from "./controls";
+import {
+  ChevronLeft,
+  ChevronRight,
+  StepBack,
+  StepForward,
+  RotateCcw,
+  Pause,
+  Play,
+} from "lucide-react";
+import { ZoomStage, type Inspect } from "./ZoomStage";
 import styles from "./simulation.module.css";
 import { SPEEDS, type SimulationApi } from "./useSimulation";
 
-/** The focal label: what changes in one step, readable without the stage. */
 export type Focus = {
   heading: string;
-  /** Three label and value pairs, usually who sends, what happens and who receives. */
   cells: [string, string][];
-  /** Side-by-side facts, not a left-to-right flow, so no arrows between cells. */
   parallel?: boolean;
 };
 
 type Props = {
+  inspect?: Inspect;
+  focus?: Focus;
+  chapter?: string;
+  meter?: string;
+  summary?: React.ReactNode;
   sim: SimulationApi;
   /** What the learner is about to watch, e.g. "Follow one request across the internet". */
   title: string;
@@ -22,21 +33,8 @@ type Props = {
   breakIt?: React.ReactNode;
   /** Other controls that change the scenario, built with OptionGroup. */
   options?: React.ReactNode;
-  /**
-   * The focal label for each step index. With it, the panel moves into a
-   * collapsed details row under the controls, and on narrow screens the
-   * focal label stands in for the stage, which becomes an optional full map.
-   */
-  focus?: (step: number) => Focus;
-  /** The name of the current chapter, shown before the step count. */
-  chapter?: string;
-  /** A running total for the scenario, e.g. "3 round trips". */
-  meter?: string;
-  /** A short result under the controls, e.g. a comparison with the last run. */
-  summary?: React.ReactNode;
-  /** The data behind the stage, usually a StoryPanel. */
+  /** The data behind the stage, usually a StoryPanel. Shown under the stage. */
   panel?: React.ReactNode;
-  /** The label of the details row that holds the panel when `focus` is set. */
   detailsLabel?: string;
   /** The stage: usually one Stage with primitives inside. */
   children: React.ReactNode;
@@ -52,6 +50,7 @@ export function SimulationFrame({
   title,
   breakIt,
   options,
+  inspect,
   focus,
   chapter,
   meter,
@@ -61,10 +60,15 @@ export function SimulationFrame({
   children,
 }: Props) {
   const { step, isPlaying, pause } = sim;
+  const playLabel = isPlaying
+    ? "Pause"
+    : sim.atEnd
+      ? "Replay"
+      : sim.atStart
+        ? "Play"
+        : "Resume";
   const tone = step.tone ?? "neutral";
   const frameRef = useRef<HTMLElement>(null);
-  const stageId = useId();
-  const [showMap, setShowMap] = useState(false);
 
   // Pause when the Simulation scrolls out of view.
   useEffect(() => {
@@ -77,10 +81,9 @@ export function SimulationFrame({
     return () => observer.disconnect();
   }, [isPlaying, pause]);
 
-  const count = `Step ${sim.index} of ${sim.total - 1}`;
-
+  const Container = focus ? "div" : Wide;
   return (
-    <Wide>
+    <Container>
       <figure
         className={styles.frame}
         ref={frameRef}
@@ -106,37 +109,25 @@ export function SimulationFrame({
           </div>
         )}
 
-        {focus && (
-          <div className={styles.mapToggle}>
-            <button
-              type="button"
-              className={styles.button}
-              aria-expanded={showMap}
-              aria-controls={stageId}
-              onClick={() => setShowMap(!showMap)}
-            >
-              {showMap ? "Hide full map" : "Show full map"}
-            </button>
-          </div>
+        {inspect ? (
+          <ZoomStage inspect={inspect} pause={pause}>
+            {children}
+          </ZoomStage>
+        ) : (
+          <div className={styles.stage}>{children}</div>
         )}
-
-        <div
-          className={styles.stage}
-          id={stageId}
-          data-open={showMap || undefined}
-        >
-          {children}
-        </div>
 
         {focus ? (
           <section className={styles.focus} data-tone={tone}>
-            {sim.steps.map((_, i) => (
-              <FocusLabel
-                key={i}
-                focus={focus(i)}
-                ghost={i !== sim.index}
-              />
-            ))}
+            <h4>{focus.heading}</h4>
+            <dl data-parallel={focus.parallel || undefined}>
+              {focus.cells.map(([label, value]) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value}</dd>
+                </div>
+              ))}
+            </dl>
           </section>
         ) : (
           panel
@@ -144,7 +135,7 @@ export function SimulationFrame({
 
         <div className={styles.caption} data-tone={tone}>
           <p className={styles.stepCount}>
-            {sim.atStart ? "Ready" : chapter ? `${chapter} · ${count}` : count}
+            {sim.atStart ? "Ready" : (chapter ?? `Step ${sim.index}`)}
             {meter && <span className={styles.meter}>{meter}</span>}
           </p>
           <div className={styles.captionStack}>
@@ -166,66 +157,94 @@ export function SimulationFrame({
           </div>
         </div>
 
-        <div className={styles.controls}>
-          <div className={styles.playback}>
-            {sim.isPlaying ? (
-              <button
-                type="button"
-                className={styles.primary}
-                onClick={sim.pause}
-              >
-                <Icon name="pause" size={14} />
-                Pause
-              </button>
-            ) : (
-              <button
-                type="button"
-                className={styles.primary}
-                onClick={sim.play}
-              >
-                <Icon name="play" size={14} />
-                {sim.atEnd ? "Replay" : sim.atStart ? "Play" : "Resume"}
-              </button>
-            )}
+        <div className={styles.transport}>
+          <div className={styles.buttons}>
             <button
               type="button"
-              className={styles.button}
-              onClick={sim.previous}
+              aria-label="First step"
+              title="First step"
               disabled={sim.atStart}
-            >
-              <Icon name="step-back" size={14} />
-              Previous
-            </button>
-            <button
-              type="button"
-              className={styles.button}
-              onClick={sim.next}
-              disabled={sim.atEnd}
-            >
-              <Icon name="step" size={14} />
-              Step
-            </button>
-            <button
-              type="button"
-              className={styles.button}
               onClick={sim.reset}
-              disabled={sim.atStart}
             >
-              <Icon name="reset" size={14} />
-              Reset
+              <StepBack />
+            </button>
+            <button
+              type="button"
+              aria-label="Previous"
+              title="Previous"
+              disabled={sim.atStart}
+              onClick={() => sim.seek(sim.index - 1)}
+            >
+              <ChevronLeft />
+            </button>
+            <button
+              type="button"
+              className={styles.toggle}
+              aria-label={playLabel}
+              title={playLabel}
+              onClick={isPlaying ? sim.pause : sim.play}
+            >
+              {isPlaying ? <Pause /> : <Play />}
+            </button>
+            <button
+              type="button"
+              aria-label="Step"
+              title="Next step"
+              disabled={sim.atEnd}
+              onClick={sim.next}
+            >
+              <ChevronRight />
+            </button>
+            <button
+              type="button"
+              aria-label="Last step"
+              title="Last step"
+              disabled={sim.atEnd}
+              onClick={() => sim.seek(sim.total - 1)}
+            >
+              <StepForward />
+            </button>
+            <button
+              type="button"
+              aria-label="Reset"
+              title="Reset"
+              disabled={sim.atStart}
+              onClick={sim.reset}
+            >
+              <RotateCcw />
             </button>
           </div>
-          <OptionGroup
-            label="Speed"
-            value={sim.speed}
-            options={SPEEDS.map((speed) => ({
-              value: speed,
-              label: `${speed}×`,
-            }))}
-            onChange={sim.setSpeed}
-          />
+          <div role="group" aria-label="Speed" className={styles.speeds}>
+            {SPEEDS.map((speed) => (
+              <button
+                key={speed}
+                type="button"
+                aria-pressed={speed === sim.speed}
+                onClick={() => sim.setSpeed(speed)}
+              >
+                {speed}×
+              </button>
+            ))}
+          </div>
+          <div className={styles.timeline}>
+            <div className={styles.segmentsBar}>
+              {sim.steps.slice(1).map((_, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  aria-label={`Go to step ${i + 1}`}
+                  title={`Step ${i + 1}`}
+                  aria-current={sim.index === i + 1 ? "step" : undefined}
+                  data-filled={i < sim.index}
+                  onClick={() => sim.seek(i + 1)}
+                />
+              ))}
+            </div>
+            <span>
+              Step {sim.index} / {sim.total - 1}
+            </span>
+          </div>
         </div>
-
         {summary && <div className={styles.summary}>{summary}</div>}
         {focus && panel && (
           <details className={styles.details}>
@@ -234,27 +253,6 @@ export function SimulationFrame({
           </details>
         )}
       </figure>
-    </Wide>
-  );
-}
-
-/** One step's focal label. Every step's label shares one cell, so the box keeps the height of the tallest. */
-function FocusLabel({ focus, ghost }: { focus: Focus; ghost: boolean }) {
-  return (
-    <div
-      className={styles.focusLabel}
-      data-ghost={ghost || undefined}
-      aria-hidden={ghost || undefined}
-    >
-      <p className={styles.focusHeading}>{focus.heading}</p>
-      <dl data-parallel={focus.parallel || undefined}>
-        {focus.cells.map(([label, value]) => (
-          <div key={label}>
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-    </div>
+    </Container>
   );
 }

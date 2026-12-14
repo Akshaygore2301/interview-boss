@@ -840,6 +840,7 @@ export default function RoutingAndControllers() {
   const steps = useMemo(() => buildSteps(scenarioId), [scenarioId]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
+  const { svgRef, look, inspect } = useStageCamera(STAGE_W, STAGE_H, sim.reduceMotion, 8);
   const scenario = SCENARIOS[scenarioId];
   const { handoff, response } = scenario;
 
@@ -854,12 +855,6 @@ export default function RoutingAndControllers() {
   const responseRef = useRef<SVGGElement | null>(null);
 
   const durationSeconds = typeof move.duration === "number" ? move.duration : 0;
-  const { cameraRef, look } = useStageCamera(
-    STAGE_W,
-    STAGE_H,
-    durationSeconds === 0,
-    8,
-  );
   const stepKey = `${scenarioId}:${sim.index}`;
 
   useStepAnimation(stepKey, durationSeconds, (progress) => {
@@ -1035,7 +1030,8 @@ export default function RoutingAndControllers() {
   return (
     <SimulationFrame
       sim={sim}
-      focus={(i) => routingFocus(steps[i].state, scenario)}
+      inspect={inspect}
+      focus={routingFocus(state, scenario)}
       chapter={state.showResponse ? "Response" : state.showHandoff ? "Controller" : "Routing"}
       panel={<RouteDetails state={state} scenario={scenario} />}
       detailsLabel="Route table and response"
@@ -1058,7 +1054,7 @@ export default function RoutingAndControllers() {
       }
     >
       <IsoSimulationStage
-        cameraRef={cameraRef}
+        svgRef={svgRef}
         width={STAGE_W}
         height={STAGE_H}
         label="Request Dispatch Console: isometric engineering bench tracing an HTTP request across the Shopping App Terminal, Router Console with Route Table Board, Controller Press, Service Gear-Box, and Database Vault"

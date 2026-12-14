@@ -74,11 +74,9 @@ A transaction does not check business rules, such as "Ada has enough money". It 
 
 ### Watch a search and a transfer
 
-The Simulation shows the `users` table as a cabinet of six drawers, one row per drawer. Press Play to find Maya. With **Scan rows**, the database opens each drawer in turn and reads 6 rows.
+Press Play or Step to find Maya among six users. Try **Scan rows**, then select **Use index** and press Play again. Count how many table rows the database reads each time. The Simulation uses a small example, while a real database chooses its own search plan.
 
-Select **Use index** and press Play again. A separate small card box, the name index, glows first and points to drawer 6. The database opens only that drawer and reads 1 row. Both counts stay on screen.
-
-Now select **Crash during transfer** and press Play. Under **Without transaction**, the database saves Ada's $30 debit and crashes before it credits Ben. Select **With transaction** and play it again. Before the crash, the debit shows as pending, not saved. After the crash, both saved balances are unchanged.
+Select **Crash during transfer** and press Play. Under **Without transaction**, Ada loses $30 and Ben receives nothing. Select **With transaction** and replay the crash. Both accounts keep their original balances.
 
 <Simulation />
 
@@ -86,7 +84,7 @@ Now select **Crash during transfer** and press Play. Under **Without transaction
 
 Picture a library with thousands of books. A visitor asks for one book by its title. With no help, the librarian walks past every shelf and reads each spine. That is a full table scan, and it takes longer as the library grows.
 
-So the library keeps a card catalog. It holds one card per book, sorted by title, and each card names a shelf. The librarian finds the card in seconds and walks to that one shelf. The books on the shelves are the rows. The card catalog is the index, like the small card box in the Simulation.
+So the library keeps a card catalog. It holds one card per book, sorted by title, and each card names a shelf. The librarian finds the card in seconds and walks to that one shelf. The books on the shelves are the rows. The card catalog is the index, like the name index in the Simulation.
 
 The catalog has a cost. Each new book needs a new card, filed in the right place. A second catalog, sorted by author, helps another kind of search but doubles the filing work. When the visitor wants every book on one shelf, the librarian skips the catalog and reads that shelf.
 

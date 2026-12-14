@@ -343,6 +343,12 @@ export default function Middleware() {
   const scene = useMemo(() => sceneFor(scenario), [scenario]);
   const sim = useSimulation(steps);
   const { state, move } = sim;
+  const { svgRef, look, inspect } = useStageCamera(
+    STAGE_W,
+    STAGE_H,
+    sim.reduceMotion,
+    8,
+  );
 
   const view = pipelineView(state, scene);
   const geo = useMemo(() => buildBenchGeometry(), []);
@@ -359,12 +365,6 @@ export default function Middleware() {
   const resPath3 = useMemo(() => mapResponsePath3(state), [state]);
 
   const moveSeconds = typeof move.duration === "number" ? move.duration : 0;
-  const { cameraRef, look } = useStageCamera(
-    STAGE_W,
-    STAGE_H,
-    moveSeconds === 0,
-    8,
-  );
   const scenarioKey = broken === "none" ? `${who}:${order}:${off}` : broken;
   const stepKey = `${scenarioKey}:${sim.index}:${sim.speed}:${sim.atStart}`;
 
@@ -437,7 +437,8 @@ export default function Middleware() {
   return (
     <SimulationFrame
       sim={sim}
-      focus={(i) => pipelineView(steps[i].state, scene).focus}
+      inspect={inspect}
+      focus={view.focus}
       chapter={state.response.visible ? "Response" : "Pipeline"}
       detailsLabel="Middleware decisions and server log"
       panel={<StepDetails rows={view.rows} />}
@@ -495,7 +496,7 @@ export default function Middleware() {
         readings={view.readings}
       >
         <IsoSimulationStage
-          cameraRef={cameraRef}
+          svgRef={svgRef}
           width={STAGE_W}
           height={STAGE_H}
           label="Configurable Express middleware pipeline bench with client console, five modular cartridge bays on a conveyor belt, response return track, and shared error handler desk."

@@ -106,15 +106,6 @@ export const LAPTOP_SLOTS: [Point3, Point3, Point3] = [
 ];
 export const ABOVE_LAPTOP: Point3 = LAPTOP_SLOTS[1];
 export const LAPTOP_CORNER: Point3 = [-182, -54, TRACK_Z];
-/**
- * Where the three numbered packets wait, in arrival order, on the spur beside
- * the laptop: clear of every machine and label, 18 apart so they never touch.
- */
-export const LAPTOP_QUEUE: [Point3, Point3, Point3] = [
-  LAPTOP_CORNER,
-  [-182, -36, TRACK_Z],
-  [-182, -18, TRACK_Z],
-];
 export const LAPTOP_RAIL: Point3 = [-182, 28, TRACK_Z];
 export const HOME_RAIL: Point3 = [-144, 28, TRACK_Z];
 export const ISP_RAIL: Point3 = [-60, 28, TRACK_Z];
@@ -624,7 +615,7 @@ export const PUCK_REQUEST = {
   text: topMatrix([0, 2.2], 9, P, "x"),
 };
 
-export const PUCK_PACKET = {
+export const PUCK_PIECE = {
   ...buildPuck(PUCK_ORIGIN, P, { w: 15, d: 13, h: 9 }),
   text: topMatrix([0, 2.2], 9, P, "x"),
 };
